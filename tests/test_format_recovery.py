@@ -263,6 +263,41 @@ class ZipRecoveryTests(unittest.TestCase):
         self.assertEqual(item["evidence"]["recovery_source"], "central directory metadata; local header may be damaged")
         self.assertNotIn("reports/", item["filename"])
 
+    def test_orphan_central_record_recovers_entry_when_eocd_and_local_signature_are_damaged(self):
+        import zipfile
+
+        path = self.root / "orphan-central.zip"
+        content = b"Central metadata survives loss of EOCD and local signature.\n"
+        with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as archive:
+            archive.writestr("evidence/readme.txt", content)
+        complete = path.read_bytes()
+        local_only_without_eocd = bytearray(complete[:complete.find(b"PK\x05\x06")])
+        local_only_without_eocd[0] ^= 0x01
+        path.write_bytes(local_only_without_eocd)
+
+        result = zip_file.recover(path)
+        item = next(a for a in result["artifacts"] if a["data"] == content)
+        self.assertEqual(item["evidence"]["recovery_source"], "orphan central-directory record; EOCD unavailable")
+        self.assertTrue(item["evidence"]["crc32_valid"])
+        self.assertNotIn("evidence/", item["filename"])
+
+    def test_orphan_central_record_with_bad_crc_is_not_recovered(self):
+        import zipfile
+
+        path = self.root / "orphan-central-bad-crc.zip"
+        content = b"This entry's central CRC will be changed.\n"
+        with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as archive:
+            archive.writestr("evidence/readme.txt", content)
+        complete = bytearray(path.read_bytes())
+        complete = complete[:complete.find(b"PK\x05\x06")]
+        complete[0] ^= 0x01
+        central_at = complete.find(b"PK\x01\x02")
+        complete[central_at + 16] ^= 0x01
+        path.write_bytes(complete)
+
+        result = zip_file.recover(path)
+        self.assertFalse(any(a["data"] == content for a in result["artifacts"]))
+
     def test_local_data_descriptor_entry_recovers_after_central_directory_loss(self):
         import io
         import zipfile
@@ -352,4 +387,3 @@ class ZipRecoveryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
