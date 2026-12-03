@@ -47,3 +47,18 @@ The matrix and comparator refuse to replace an existing run. Use a new run ID fo
 
 This change does not reconstruct arbitrary IHDR fields, inflate DEFLATE from unknown block boundaries, or infer image dimensions from visual/statistical patterns. If IDAT bytes are overwritten, the original compressed bits generally cannot be recovered from CRCs. A useful next experiment is to generate targeted, independently seeded cases for: (1) IHDR framing damage with intact body and IDAT; (2) one damaged IDAT among multiple independently CRC-valid IDAT chunks; and (3) zlib-prefix damage with later compressed bytes preserved. Measure exact recovered scanline bytes against references, keep geometry/stream confidence separate, and use an independent PNG decoder when one is already available.
 
+
+## PNG profile measurements
+
+The following values aggregate the 72 PNG trials (four synthetic references × three trials × six profiles). Success means the benchmark's open/readable/useful/structural predicates all passed; they are listed separately to keep the metrics distinct. Median intact percentage is measured against the original bytes. Time and traced peak memory are medians from the per-trial measurements.
+
+| Profile | Open | Readable | Useful | Structural | Median bytes intact | Median time (s) | Median traced peak (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| low | 1/12 | 1/12 | 1/12 | 1/12 | 90.67% | 0.004747 | 1,033,607 |
+| extreme | 0/12 | 0/12 | 0/12 | 0/12 | 52.10% | 0.004206 | 709,703 |
+| manual-005 | 0/12 | 0/12 | 0/12 | 0/12 | 95.19% | 0.004410 | 938,424 |
+| manual-025 | 0/12 | 0/12 | 0/12 | 0/12 | 78.17% | 0.004469 | 941,787 |
+| manual-090 | 0/12 | 0/12 | 0/12 | 0/12 | 40.99% | 0.004174 | 721,269 |
+| manual-100 | 0/12 | 0/12 | 0/12 | 0/12 | 37.07% | 0.003991 | 725,344 |
+
+`low`'s single successful PNG trial was `sample.png`; the medium/large synthetic PNGs and the multi-IDAT fixture had zero successes in all listed profiles. The matrix does not contain an independent PNG validator, so these success rates use the project's bounded structural checks and benchmark readability criteria.
