@@ -15,6 +15,8 @@ MAX_ARCHIVE = 64 * 1024 * 1024
 MAX_ENTRY = 16 * 1024 * 1024
 MAX_TOTAL = 64 * 1024 * 1024
 MAX_ENTRIES = 5000
+# Bound the linear fallback scan for stored entries with unsigned descriptors.
+MAX_STORED_DESCRIPTOR_SCAN = 8 * 1024 * 1024
 LOCAL = struct.Struct("<IHHHHHIIIHH")
 CENTRAL = struct.Struct("<4s6H3I5H2I")
 EOCD = struct.Struct("<4s4H2LH")
@@ -49,15 +51,17 @@ def _inflate_raw(data: bytes, limit: int) -> bytes | None:
         return None
 
 
-def _read_descriptor(data: bytes, body_start: int, method: int) -> tuple[bytes, int] | None:
+def _read_descriptor(
+    data: bytes, body_start: int, method: int, *, scan_budget: int = MAX_STORED_DESCRIPTOR_SCAN
+) -> tuple[tuple[bytes, int] | None, int]:
     """Recover a local entry whose sizes/CRC are in a trailing data descriptor."""
-    remaining = data[body_start:]
+    remaining = memoryview(data)[body_start:]
     if method == zipfile.ZIP_DEFLATED:
         try:
             decoder = zlib.decompressobj(-15)
             content = decoder.decompress(remaining, MAX_ENTRY + 1)
             if len(content) > MAX_ENTRY or decoder.unconsumed_tail or not decoder.eof:
-                return None
+                return None, 0
             consumed = len(remaining) - len(decoder.unused_data)
             descriptor_at = body_start + consumed
             descriptor = data[descriptor_at:descriptor_at + 16]
@@ -68,23 +72,39 @@ def _read_descriptor(data: bytes, body_start: int, method: int) -> tuple[bytes, 
                 crc, csize, usize = struct.unpack_from("<III", descriptor)
                 end = descriptor_at + 12
             else:
-                return None
+                return None, 0
             if csize == consumed and usize == len(content) and zlib.crc32(content) & 0xFFFFFFFF == crc:
-                return content, end
+                return (content, end), 0
         except zlib.error:
-            return None
-        return None
+            return None, 0
+        return None, 0
     if method == zipfile.ZIP_STORED:
-        stop = min(len(data), body_start + MAX_ENTRY + 16)
+        # Stored data has no end marker. Search only a fixed, archive-wide
+        # budget and accept a candidate descriptor only when sizes and CRC fit.
+        max_content = min(MAX_ENTRY, max(0, len(data) - body_start - 12), max(0, scan_budget))
+        stop = min(len(data), body_start + max_content + 16)
         marker = data.find(b"PK\x07\x08", body_start, stop)
         while marker >= 0:
+            content_size = marker - body_start
             content = data[body_start:marker]
-            if marker + 16 <= len(data):
+            if content_size <= max_content and marker + 16 <= len(data):
                 _sig, crc, csize, usize = struct.unpack_from("<4sIII", data, marker)
-                if csize == usize == len(content) and zlib.crc32(content) & 0xFFFFFFFF == crc:
-                    return content, marker + 16
+                if csize == usize == content_size and zlib.crc32(content) & 0xFFFFFFFF == crc:
+                    return (content, marker + 16), content_size
             marker = data.find(b"PK\x07\x08", marker + 4, stop)
-    return None
+        # ZIP permits an unsigned 12-byte descriptor. For stored entries the
+        # only bounded delimiter is the descriptor's self-consistent size and
+        # CRC, so test candidate offsets linearly instead of guessing content.
+        last = min(len(data) - 12, body_start + max_content)
+        for descriptor_at in range(body_start, last + 1):
+            content_size = descriptor_at - body_start
+            crc, compressed_size, uncompressed_size = struct.unpack_from("<III", data, descriptor_at)
+            if compressed_size == uncompressed_size == content_size:
+                content = data[body_start:descriptor_at]
+                if zlib.crc32(content) & 0xFFFFFFFF == crc:
+                    return (content, descriptor_at + 12), content_size
+        return None, max_content
+    return None, 0
 
 
 def _central_recovery(data: bytes, warnings: list[str], known_names: set[str] | None = None) -> list[dict]:
@@ -225,6 +245,7 @@ def _local_recovery(data: bytes, warnings: list[str]) -> list[dict]:
     offset = 0
     index = 0
     total_out = 0
+    descriptor_scan_budget = MAX_STORED_DESCRIPTOR_SCAN
     while offset + LOCAL.size <= len(data) and len(artifacts) < MAX_ENTRIES:
         if struct.unpack_from("<I", data, offset)[0] != LOCAL_SIGNATURE:
             found = data.find(b"PK\x03\x04", offset + 1)
@@ -256,7 +277,8 @@ def _local_recovery(data: bytes, warnings: list[str]) -> list[dict]:
             offset = data_end
             continue
         if flags & 0x0008:
-            descriptor = _read_descriptor(data, body_start, method)
+            descriptor, scanned = _read_descriptor(data, body_start, method, scan_budget=descriptor_scan_budget)
+            descriptor_scan_budget = max(0, descriptor_scan_budget - scanned)
             if descriptor is None:
                 warnings.append(f"Entry at local-header offset {offset} has an unreadable data descriptor")
                 following = data.find(b"PK\x03\x04", body_start + 1)
@@ -374,3 +396,4 @@ def recover(path: Path) -> dict:
     recovered_names = {item["evidence"]["entry_name"] for item in central_items}
     central_items.extend(item for item in local_items if item["evidence"]["entry_name"] not in recovered_names)
     return {"artifacts": central_items, "evidence": evidence, "note": f"Recovered {len(central_items)} CRC-verified entries from available central or local metadata."}
+

@@ -286,6 +286,57 @@ class ZipRecoveryTests(unittest.TestCase):
         self.assertEqual(item["evidence"]["recovery_source"], "local header")
         self.assertTrue(item["evidence"]["crc32_valid"])
 
+    def test_stored_entry_with_unsigned_descriptor_recovers_after_central_directory_loss(self):
+        import struct
+        import zipfile
+
+        name = b"unsigned-stored.txt"
+        content = b"Stored data with an unsigned descriptor remains authentic.\n"
+        crc = zlib.crc32(content) & 0xFFFFFFFF
+        local = zip_file.LOCAL.pack(
+            zip_file.LOCAL_SIGNATURE, 20, 0x0008, zipfile.ZIP_STORED,
+            0, 0, 0, 0, 0, len(name), 0,
+        )
+        # ZIP permits a data descriptor without the optional PK\x07\x08 marker.
+        local_only = local + name + content + struct.pack("<III", crc, len(content), len(content))
+        path = self.root / "stored-unsigned-descriptor.zip"
+        path.write_bytes(local_only)
+
+        result = zip_file.recover(path)
+        item = next(a for a in result["artifacts"] if a["data"] == content)
+        self.assertEqual(item["evidence"]["recovery_source"], "local header")
+        self.assertTrue(item["evidence"]["crc32_valid"])
+        self.assertEqual(item["data"], content)
+
+    def test_stored_unsigned_descriptor_with_bad_crc_is_not_recovered(self):
+        import struct
+        import zipfile
+
+        name = b"damaged.txt"
+        content = b"Do not accept this payload when its descriptor CRC is wrong.\n"
+        crc = (zlib.crc32(content) ^ 1) & 0xFFFFFFFF
+        local = zip_file.LOCAL.pack(
+            zip_file.LOCAL_SIGNATURE, 20, 0x0008, zipfile.ZIP_STORED,
+            0, 0, 0, 0, 0, len(name), 0,
+        )
+        local_only = local + name + content + struct.pack("<III", crc, len(content), len(content))
+        path = self.root / "stored-unsigned-bad-crc.zip"
+        path.write_bytes(local_only)
+
+        result = zip_file.recover(path)
+        self.assertEqual(result["artifacts"], [])
+
+    def test_unsigned_descriptor_scan_obeys_explicit_budget(self):
+        import zipfile
+
+        content = b"x" * 128
+        data = content + struct.pack("<III", zlib.crc32(content), len(content), len(content))
+        recovered, scanned = zip_file._read_descriptor(
+            data, 0, zipfile.ZIP_STORED, scan_budget=32,
+        )
+        self.assertIsNone(recovered)
+        self.assertEqual(scanned, 32)
+
     def test_libarchive_independently_opens_verified_archive_when_available(self):
         import zipfile
 
@@ -301,3 +352,4 @@ class ZipRecoveryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
