@@ -1,0 +1,256 @@
+{
+  ".csv": {
+    "trials": 54,
+    "before": {
+      "opening_success": 42,
+      "readable_content": 42,
+      "semantically_useful": 28,
+      "structural_integrity": 42,
+      "identical_sha256": 0,
+      "external_open_success": 0,
+      "candidates": 42,
+      "median_fidelity_percent": 14.3451,
+      "median_elapsed_seconds": 0.005074,
+      "median_python_tracemalloc_peak_bytes": 332269.0,
+      "median_zip_exact_entry_content_percent": null
+    },
+    "after": {
+      "opening_success": 42,
+      "readable_content": 42,
+      "semantically_useful": 28,
+      "structural_integrity": 42,
+      "identical_sha256": 0,
+      "external_open_success": 0,
+      "candidates": 42,
+      "median_fidelity_percent": 14.3451,
+      "median_elapsed_seconds": 0.008209,
+      "median_python_tracemalloc_peak_bytes": 329836.0,
+      "median_zip_exact_entry_content_percent": null
+    },
+    "regressions": {
+      "opening_success": [],
+      "readable_content": [],
+      "semantically_useful": [],
+      "structural_integrity": [],
+      "identical_sha256": [],
+      "external_open_success": []
+    },
+    "fidelity_decreases": []
+  },
+  ".json": {
+    "trials": 54,
+    "before": {
+      "opening_success": 48,
+      "readable_content": 48,
+      "semantically_useful": 42,
+      "structural_integrity": 48,
+      "identical_sha256": 0,
+      "external_open_success": 0,
+      "candidates": 75,
+      "median_fidelity_percent": 15.2545,
+      "median_elapsed_seconds": 0.010729,
+      "median_python_tracemalloc_peak_bytes": 931388.5,
+      "median_zip_exact_entry_content_percent": null
+    },
+    "after": {
+      "opening_success": 48,
+      "readable_content": 48,
+      "semantically_useful": 42,
+      "structural_integrity": 48,
+      "identical_sha256": 0,
+      "external_open_success": 0,
+      "candidates": 75,
+      "median_fidelity_percent": 15.2545,
+      "median_elapsed_seconds": 0.018958,
+      "median_python_tracemalloc_peak_bytes": 1019178.5,
+      "median_zip_exact_entry_content_percent": null
+    },
+    "regressions": {
+      "opening_success": [],
+      "readable_content": [],
+      "semantically_useful": [],
+      "structural_integrity": [],
+      "identical_sha256": [],
+      "external_open_success": []
+    },
+    "fidelity_decreases": []
+  },
+  ".pdf": {
+    "trials": 72,
+    "before": {
+      "opening_success": 11,
+      "readable_content": 6,
+      "semantically_useful": 6,
+      "structural_integrity": 11,
+      "identical_sha256": 0,
+      "external_open_success": 0,
+      "candidates": 13,
+      "median_fidelity_percent": 2.4386,
+      "median_elapsed_seconds": 0.002791,
+      "median_python_tracemalloc_peak_bytes": 774434.5,
+      "median_zip_exact_entry_content_percent": null
+    },
+    "after": {
+      "opening_success": 6,
+      "readable_content": 7,
+      "semantically_useful": 7,
+      "structural_integrity": 11,
+      "identical_sha256": 0,
+      "external_open_success": 0,
+      "candidates": 14,
+      "median_fidelity_percent": 5.7663,
+      "median_elapsed_seconds": 0.004505,
+      "median_python_tracemalloc_peak_bytes": 1180090.5,
+      "median_zip_exact_entry_content_percent": null
+    },
+    "regressions": {
+      "opening_success": [
+        [
+          "derived-pdf-large.pdf",
+          "low",
+          "2"
+        ],
+        [
+          "derived-pdf-large.pdf",
+          "low",
+          "3"
+        ],
+        [
+          "derived-pdf-large.pdf",
+          "manual-005",
+          "1"
+        ],
+        [
+          "derived-pdf-medium.pdf",
+          "manual-005",
+          "1"
+        ],
+        [
+          "stage4-pdf-flate.pdf",
+          "manual-005",
+          "1"
+        ]
+      ],
+      "readable_content": [],
+      "semantically_useful": [],
+      "structural_integrity": [],
+      "identical_sha256": [],
+      "external_open_success": []
+    },
+    "fidelity_decreases": []
+  },
+  ".png": {
+    "trials": 72,
+    "before": {
+      "opening_success": 5,
+      "readable_content": 5,
+      "semantically_useful": 5,
+      "structural_integrity": 5,
+      "identical_sha256": 1,
+      "external_open_success": 0,
+      "candidates": 5,
+      "median_fidelity_percent": 100.0,
+      "median_elapsed_seconds": 0.003438,
+      "median_python_tracemalloc_peak_bytes": 2028639.0,
+      "median_zip_exact_entry_content_percent": null
+    },
+    "after": {
+      "opening_success": 5,
+      "readable_content": 5,
+      "semantically_useful": 5,
+      "structural_integrity": 5,
+      "identical_sha256": 1,
+      "external_open_success": 0,
+      "candidates": 5,
+      "median_fidelity_percent": 100.0,
+      "median_elapsed_seconds": 0.005037,
+      "median_python_tracemalloc_peak_bytes": 2296849.0,
+      "median_zip_exact_entry_content_percent": null
+    },
+    "regressions": {
+      "opening_success": [],
+      "readable_content": [],
+      "semantically_useful": [],
+      "structural_integrity": [],
+      "identical_sha256": [],
+      "external_open_success": []
+    },
+    "fidelity_decreases": []
+  },
+  ".txt": {
+    "trials": 54,
+    "before": {
+      "opening_success": 54,
+      "readable_content": 54,
+      "semantically_useful": 54,
+      "structural_integrity": 54,
+      "identical_sha256": 0,
+      "external_open_success": 0,
+      "candidates": 54,
+      "median_fidelity_percent": 11.3329,
+      "median_elapsed_seconds": 0.038207,
+      "median_python_tracemalloc_peak_bytes": 1030470.0,
+      "median_zip_exact_entry_content_percent": null
+    },
+    "after": {
+      "opening_success": 54,
+      "readable_content": 54,
+      "semantically_useful": 54,
+      "structural_integrity": 54,
+      "identical_sha256": 0,
+      "external_open_success": 0,
+      "candidates": 54,
+      "median_fidelity_percent": 11.3329,
+      "median_elapsed_seconds": 0.092034,
+      "median_python_tracemalloc_peak_bytes": 1312153.5,
+      "median_zip_exact_entry_content_percent": null
+    },
+    "regressions": {
+      "opening_success": [],
+      "readable_content": [],
+      "semantically_useful": [],
+      "structural_integrity": [],
+      "identical_sha256": [],
+      "external_open_success": []
+    },
+    "fidelity_decreases": []
+  },
+  ".zip": {
+    "trials": 72,
+    "before": {
+      "opening_success": 7,
+      "readable_content": 9,
+      "semantically_useful": 9,
+      "structural_integrity": 7,
+      "identical_sha256": 0,
+      "external_open_success": 0,
+      "candidates": 33,
+      "median_fidelity_percent": 0.4167,
+      "median_elapsed_seconds": 0.003247,
+      "median_python_tracemalloc_peak_bytes": 1067042.5,
+      "median_zip_exact_entry_content_percent": 0.0
+    },
+    "after": {
+      "opening_success": 7,
+      "readable_content": 9,
+      "semantically_useful": 9,
+      "structural_integrity": 7,
+      "identical_sha256": 0,
+      "external_open_success": 0,
+      "candidates": 95,
+      "median_fidelity_percent": 0.4167,
+      "median_elapsed_seconds": 0.005064,
+      "median_python_tracemalloc_peak_bytes": 1312738.0,
+      "median_zip_exact_entry_content_percent": 0.0
+    },
+    "regressions": {
+      "opening_success": [],
+      "readable_content": [],
+      "semantically_useful": [],
+      "structural_integrity": [],
+      "identical_sha256": [],
+      "external_open_success": []
+    },
+    "fidelity_decreases": []
+  }
+}

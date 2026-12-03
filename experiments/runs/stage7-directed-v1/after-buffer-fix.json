@@ -1,0 +1,92 @@
+[
+  {
+    "format": "PNG",
+    "unit": "scanline",
+    "seed": 12041,
+    "damaged_sha256": "94c3dad518462f025d7ce88db24dbc714f49ea5efed9935999b3d56e9b92aa6d",
+    "exact_units": 1,
+    "produced": true,
+    "seconds": 0.005922,
+    "traced_peak_bytes": 324018
+  },
+  {
+    "format": "PDF",
+    "unit": "object-attributed text",
+    "seed": 12041,
+    "damaged_sha256": "74bc9a07f4b376bb0829aa8483e914055e60a897832650b38a891e56fbf06edd",
+    "exact_units": 1,
+    "produced": true,
+    "seconds": 0.000142,
+    "traced_peak_bytes": 3013
+  },
+  {
+    "format": "ZIP",
+    "unit": "stored member",
+    "seed": 12041,
+    "damaged_sha256": "19e24a2068be1449b1d5ce72dff90ebae49f0990fb2d50ebbc8f7ff77aac4fee",
+    "exact_units": 1,
+    "produced": true,
+    "seconds": 0.006038,
+    "traced_peak_bytes": 934387
+  },
+  {
+    "format": "PNG",
+    "unit": "scanline",
+    "seed": 13033,
+    "damaged_sha256": "e84136559dc6e0a5d19643921bf643bbbe5ae08cf5407b3600de2877bacc3a66",
+    "exact_units": 1,
+    "produced": true,
+    "seconds": 0.002992,
+    "traced_peak_bytes": 313599
+  },
+  {
+    "format": "PDF",
+    "unit": "object-attributed text",
+    "seed": 13033,
+    "damaged_sha256": "3d4c14bac28c464169a4edab5ef60555da6242698d28b7a53b59cc90945123b8",
+    "exact_units": 1,
+    "produced": true,
+    "seconds": 0.000317,
+    "traced_peak_bytes": 3013
+  },
+  {
+    "format": "ZIP",
+    "unit": "stored member",
+    "seed": 13033,
+    "damaged_sha256": "4c852f9f7740137d2d3b6c2a40628d8e6bd2aa7e65199da91d3e0d4d4154e621",
+    "exact_units": 1,
+    "produced": true,
+    "seconds": 0.000138,
+    "traced_peak_bytes": 1020
+  },
+  {
+    "format": "PNG",
+    "unit": "scanline",
+    "seed": 17093,
+    "damaged_sha256": "ed99e9d1f2ef112a341d93b999e9f395761bc47503dca65e1e8337ec4be2096f",
+    "exact_units": 1,
+    "produced": true,
+    "seconds": 0.002561,
+    "traced_peak_bytes": 313631
+  },
+  {
+    "format": "PDF",
+    "unit": "object-attributed text",
+    "seed": 17093,
+    "damaged_sha256": "fbcd5671c2b1f87869e4c6ac6cda644f74b73f8c57bb38a7f5d14aa163a132de",
+    "exact_units": 1,
+    "produced": true,
+    "seconds": 0.000132,
+    "traced_peak_bytes": 3013
+  },
+  {
+    "format": "ZIP",
+    "unit": "stored member",
+    "seed": 17093,
+    "damaged_sha256": "99e372784d68914dfb6fb7b64c26c8b98078f9b9db5c9bf4d6a37db3a63104c1",
+    "exact_units": 1,
+    "produced": true,
+    "seconds": 0.000105,
+    "traced_peak_bytes": 1020
+  }
+]
