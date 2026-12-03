@@ -342,7 +342,8 @@ def main() -> None:
                 "same_seed_policy": "Existing references use the v3 seed derivation; new fixtures use new_fixture_seed_run_id.",
                 "new_fixture_seed_run_id": args.seed_run_id or args.run_id,
                 "reused_new_references_from": args.reuse_new_references_from,
-                "reference_source": str(STAGE2_REFS), "new_reference_sha256": {name: hashlib.sha256(data).hexdigest() for name, data in new_payloads.items()},
+                "reference_source": "experiments/runs/stage2-seed20261203-v3/references",
+                "new_reference_sha256": {name: hashlib.sha256(data).hexdigest() for name, data in new_payloads.items()},
                 "external_validators": {"pdf": "Poppler pdfinfo when installed", "zip": "Windows tar/libarchive when installed", "png": "no independent PNG validator found"}}
     (run_root / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(f"Stage 4 synthetic matrix complete: {len(rows)} trials; report directory: {run_root}")
@@ -350,3 +351,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
