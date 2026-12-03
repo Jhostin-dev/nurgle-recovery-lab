@@ -130,6 +130,39 @@ class PngRecoveryTests(unittest.TestCase):
         self.assertTrue(item["evidence"]["full_pixel_content"])
         self.assertTrue(png_file.validate(item["data"])["valid"])
 
+    def test_plausible_fixed_layout_ihdr_recovers_pixels_with_unverified_geometry(self):
+        original = simple_png()
+        damaged = bytearray(original)
+        struct.pack_into(">I", damaged, 8, 0x7FFFFFFF)
+        damaged[12:16] = b"JUNK"
+        damaged[29] ^= 0x01
+        path = self.root / "ihdr-framing-and-crc-damaged.png"
+        path.write_bytes(damaged)
+
+        result = png_file.recover(path)
+        self.assertEqual(len(result["artifacts"]), 1)
+        artifact = result["artifacts"][0]
+        self.assertTrue(png_file.validate(artifact["data"])["valid"])
+        self.assertTrue(artifact["evidence"]["zlib_stream_verified"])
+        self.assertEqual(artifact["evidence"]["pixel_rows_preserved"], 2)
+        self.assertFalse(artifact["evidence"]["ihdr_crc_valid"])
+        self.assertFalse(artifact["evidence"]["full_pixel_content"])
+        self.assertIn("geometry is not verified", artifact["note"])
+        self.assertEqual(path.read_bytes(), bytes(damaged))
+
+    def test_fixed_layout_ihdr_with_impossible_dimensions_is_not_trusted(self):
+        damaged = bytearray(simple_png())
+        struct.pack_into(">I", damaged, 8, 0x7FFFFFFF)
+        damaged[12:16] = b"JUNK"
+        struct.pack_into(">I", damaged, 16, 0xFFFFFFFF)
+        damaged[29] ^= 0x01
+        path = self.root / "ihdr-impossible.png"
+        path.write_bytes(damaged)
+
+        result = png_file.recover(path)
+        self.assertEqual(result["artifacts"], [])
+        self.assertFalse(result["evidence"]["ihdr_crc_valid"])
+
     def test_corrupt_deflate_stream_can_yield_only_unverified_complete_rows(self):
         import random
 
@@ -434,3 +467,4 @@ class ZipRecoveryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
