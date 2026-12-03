@@ -1,0 +1,101 @@
+{
+  "derived-png-large.png": {
+    "dimensions": [
+      160,
+      160
+    ],
+    "bytes": 1662,
+    "idats": 1,
+    "counts": {
+      "trials": 18,
+      "readable": 0,
+      "signature_changed": 13,
+      "ihdr_payload_changed": 16,
+      "chunk_length_changed": 15,
+      "chunk_type_changed": 15,
+      "chunk_crc_field_changed": 15,
+      "first_idat_unchanged": 0,
+      "zlib_header_changed": 11,
+      "deflate_bytes_changed": 18,
+      "adler_field_changed": 13,
+      "no_crc_supported_geometry": 15,
+      "invalid_zlib_header": 11,
+      "deflate_decode_error": 7
+    }
+  },
+  "derived-png-medium.png": {
+    "dimensions": [
+      32,
+      32
+    ],
+    "bytes": 1047,
+    "idats": 1,
+    "counts": {
+      "trials": 18,
+      "readable": 0,
+      "signature_changed": 14,
+      "ihdr_payload_changed": 15,
+      "chunk_length_changed": 13,
+      "chunk_type_changed": 15,
+      "chunk_crc_field_changed": 17,
+      "first_idat_unchanged": 0,
+      "zlib_header_changed": 10,
+      "deflate_bytes_changed": 18,
+      "adler_field_changed": 11,
+      "no_crc_supported_geometry": 14,
+      "deflate_decode_error": 8,
+      "invalid_zlib_header": 10
+    }
+  },
+  "sample.png": {
+    "dimensions": [
+      1,
+      1
+    ],
+    "bytes": 69,
+    "idats": 1,
+    "counts": {
+      "trials": 18,
+      "readable": 5,
+      "signature_changed": 13,
+      "ihdr_payload_changed": 15,
+      "chunk_length_changed": 17,
+      "chunk_type_changed": 16,
+      "chunk_crc_field_changed": 14,
+      "first_idat_unchanged": 0,
+      "zlib_header_changed": 11,
+      "deflate_bytes_changed": 13,
+      "adler_field_changed": 11,
+      "no_crc_supported_geometry": 12,
+      "adler_mismatch_after_decode": 4,
+      "decoded_size_mismatch": 1,
+      "invalid_filter_at_reference_stride": 1,
+      "deflate_boundary_invalid": 1,
+      "invalid_zlib_header": 11
+    }
+  },
+  "stage4-png-multi-idat.png": {
+    "dimensions": [
+      96,
+      64
+    ],
+    "bytes": 1300,
+    "idats": 4,
+    "counts": {
+      "trials": 18,
+      "readable": 0,
+      "signature_changed": 15,
+      "ihdr_payload_changed": 17,
+      "chunk_length_changed": 16,
+      "chunk_type_changed": 15,
+      "chunk_crc_field_changed": 16,
+      "first_idat_unchanged": 0,
+      "zlib_header_changed": 9,
+      "deflate_bytes_changed": 18,
+      "adler_field_changed": 11,
+      "no_crc_supported_geometry": 12,
+      "invalid_zlib_header": 9,
+      "deflate_decode_error": 9
+    }
+  }
+}
