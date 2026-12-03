@@ -427,7 +427,8 @@ def recover(path: Path) -> dict:
         if dec.unconsumed_tail:
             raise ValueError("zlib output limit reached")
         if not stream_failed:
-            decoded.extend(dec.flush(MAX_DECODED + 1 - len(decoded)))
+            # The feeds already drained the stream up to the output cap.
+            # flush(length) allocates an initial buffer of length bytes.
             stream_ok = dec.eof and not dec.unused_data and len(decoded) == expected
     except (zlib.error, ValueError) as exc:
         stream_failed = True
