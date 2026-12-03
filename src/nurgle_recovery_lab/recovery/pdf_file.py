@@ -13,6 +13,36 @@ MAX_STREAM = 8 * 1024 * 1024
 MAX_TOTAL_STREAMS = 32 * 1024 * 1024
 OBJECT_RE = re.compile(rb"(?m)(\d+)\s+(\d+)\s+obj\b")
 
+# Narrow grammar for self-contained plain ASCII text-show records. Requiring
+# whole lines keeps arbitrary literals, comments and incomplete operators out.
+_NUMBER = rb"[+-]?[0-9]{1,8}(?:\.[0-9]{1,6})?"
+_SPACE = rb"[ \t]{1,16}"
+_TEXT_LINE = re.compile(
+    rb"(?m)^BT" + _SPACE
+    + rb"(?:/[A-Za-z0-9_-]{1,64}" + _SPACE + _NUMBER + _SPACE + rb"Tf" + _SPACE + rb")?"
+    + rb"(?:" + _NUMBER + _SPACE + _NUMBER + _SPACE + rb"Td" + _SPACE + rb")?"
+    + rb"\((?P<literal>[\x20-\x27\x2a-\x5b\x5d-\x7e]{1,512})\)"
+    + _SPACE + rb"Tj" + _SPACE + rb"ET[ \t]{0,16}\r?$"
+)
+
+
+def _line_fragments(data: bytes, stem: str) -> dict | None:
+    ranges = []
+    for match in _TEXT_LINE.finditer(data):
+        ranges.append(match.span("literal"))
+        if len(ranges) == 2048:
+            break
+    if not ranges:
+        return None
+    parts = [data[a:b] for a, b in ranges]
+    return {
+        "filename": stem + "-literal-fragments.txt", "extension": ".txt",
+        "data": b"\n".join(parts), "content_units": [p.decode("ascii") for p in parts],
+        "source_ranges": ranges, "source_bytes_verified": 0, "readable": True,
+        "structurally_valid": True, "evidence": {"pdf_page_membership": "unverified"},
+        "note": "Literal bytes copied from standalone BT/Tj/ET records. Newlines separate fragments. Original text and page membership are unverified.",
+    }
+
 
 def _skip_space(data: bytes, i: int) -> int:
     while i < len(data) and data[i] in b"\x00\t\n\x0c\r ":
@@ -409,4 +439,8 @@ def recover(path: Path) -> dict:
             "structurally_valid": True, "readable": False, "evidence": evidence,
             "note": "Input passed bounded PDF structure checks and was copied without modification; no text-showing strings were recovered.",
         })
-    return {"artifacts": artifacts, "evidence": evidence, "note": f"Inspected {len(objects)} complete PDF objects and extracted {len(strings)} text strings."}
+    if not structure["valid"]:
+        fragment = _line_fragments(data, path.stem)
+        if fragment:
+            artifacts.append(fragment)
+    return {"artifacts": artifacts, "evidence": evidence, "note": f"Inspected {len(objects)} PDF objects and extracted {len(strings)} stream text strings."}
