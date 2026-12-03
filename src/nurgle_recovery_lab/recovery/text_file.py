@@ -36,7 +36,12 @@ def recover(path: Path) -> dict:
         runs.append((run_start, byte_offset, "".join(run_chars)))
 
     runs = [run for run in runs if run[1] > run[0]]
-    recovered_text = "\n".join(text_part for _, _, text_part in runs)
+    parts = []
+    for _, _, fragment in runs:
+        if parts and not parts[-1].endswith(("\r", "\n")) and not fragment.startswith(("\r", "\n")):
+            parts.append("\n")
+        parts.append(fragment)
+    recovered_text = "".join(parts)
     return {
         "data": recovered_text.encode("utf-8"),
         "source_ranges": [[start, end] for start, end, _ in runs],
