@@ -1,0 +1,281 @@
+"""Extensible strategy registry, path confinement and candidate scoring."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import re
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from . import csv_file, json_file, pdf_file, png_file, text_file, zip_file
+
+
+@dataclass(frozen=True)
+class RecoveryArtifact:
+    filename: str
+    extension: str
+    data: bytes
+    content_units: tuple
+    source_ranges: tuple[tuple[int, int], ...]
+    source_bytes_verified: int
+    evidence: dict
+    note: str
+    structure_hint: bool | None = None
+    readable_hint: bool | None = None
+    structured_content_preserved: bool = False
+
+
+@dataclass(frozen=True)
+class Strategy:
+    name: str
+    extensions: tuple[str, ...]
+    recover: Callable[[Path], list[RecoveryArtifact]]
+
+
+_STRATEGIES: dict[str, Strategy] = {}
+_BY_EXTENSION: dict[str, list[str]] = {}
+
+
+def register_strategy(strategy: Strategy) -> None:
+    """Register an independent recovery strategy; duplicate names are rejected."""
+    name = strategy.name.strip()
+    extensions = tuple(ext.lower() for ext in strategy.extensions)
+    if not name or name in _STRATEGIES:
+        raise ValueError(f"strategy name is empty or already registered: {name!r}")
+    if not extensions or any(not ext.startswith(".") or "/" in ext or "\\" in ext for ext in extensions):
+        raise ValueError("strategy extensions must be simple suffixes such as .txt")
+    strategy = Strategy(name=name, extensions=extensions, recover=strategy.recover)
+    _STRATEGIES[name] = strategy
+    for ext in extensions:
+        _BY_EXTENSION.setdefault(ext, []).append(name)
+
+
+def _legacy(extension: str, handler: Callable[[Path], dict], strategy_name: str) -> Callable[[Path], list[RecoveryArtifact]]:
+    def run(path: Path) -> list[RecoveryArtifact]:
+        result = handler(path)
+        ranges = tuple((a, b) for a, b in result.get("source_ranges", []))
+        source_bytes = result.get("source_bytes_verified", sum(max(0, b - a) for a, b in ranges))
+        if not result.get("content_units"):
+            return []
+        return [RecoveryArtifact(
+            filename=f"{path.stem}-{strategy_name}{extension}", extension=extension, data=result["data"],
+            content_units=tuple(result.get("content_units", ())), source_ranges=ranges,
+            source_bytes_verified=source_bytes, evidence={"source_ranges": [list(r) for r in ranges], "method_note": result.get("note")},
+            note=result.get("note", ""), structured_content_preserved=bool(result.get("preserves_associations", False)),
+        )]
+    return run
+
+
+def _format_artifacts(module, path: Path) -> list[RecoveryArtifact]:
+    result = module.recover(path)
+    artifacts = []
+    for item in result.get("artifacts", []):
+        ranges = tuple((a, b) for a, b in item.get("source_ranges", []))
+        artifacts.append(RecoveryArtifact(
+            filename=item["filename"], extension=item["extension"], data=item["data"],
+            content_units=tuple(item.get("content_units", ())), source_ranges=ranges,
+            source_bytes_verified=int(item.get("source_bytes_verified", sum(max(0, b - a) for a, b in ranges))),
+            evidence=item.get("evidence", {}), note=item.get("note", ""),
+            structure_hint=item.get("structurally_valid"), readable_hint=item.get("readable"),
+        ))
+    return artifacts
+
+
+register_strategy(Strategy("txt-fragments", (".txt",), _legacy(".txt", text_file.recover, "fragments")))
+register_strategy(Strategy("csv-rows", (".csv",), _legacy(".csv", csv_file.recover, "rows")))
+register_strategy(Strategy("json-values", (".json",), _legacy(".json", json_file.recover, "values")))
+register_strategy(Strategy("json-object-pairs", (".json",), _legacy(".json", json_file.recover_object_pairs, "object-pairs")))
+register_strategy(Strategy("png-chunks-and-pixels", (".png",), lambda p: _format_artifacts(png_file, p)))
+register_strategy(Strategy("pdf-objects-and-text", (".pdf",), lambda p: _format_artifacts(pdf_file, p)))
+register_strategy(Strategy("zip-entries", (".zip",), lambda p: _format_artifacts(zip_file, p)))
+
+
+def _inside(path: Path, root: Path) -> Path:
+    resolved_root = root.resolve()
+    resolved_path = path.resolve(strict=False)
+    try:
+        resolved_path.relative_to(resolved_root)
+    except ValueError as exc:
+        raise ValueError(f"path is outside the authorized lab root: {path}") from exc
+    return resolved_path
+
+
+def _allowed_source(path: Path, root: Path) -> bool:
+    for relative in ("fixtures", "experiments/runs", "recovered", "work"):
+        try:
+            path.relative_to((root / relative).resolve())
+            return True
+        except ValueError:
+            continue
+    return False
+
+
+def _text_metrics(data: bytes) -> tuple[bool, float, int]:
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False, 0.0, 0
+    if not text or "\x00" in text:
+        return False, 0.0, 0
+    printable = sum(ch.isprintable() or ch in "\r\n\t" for ch in text)
+    words = re.findall(r"[^\W_]{2,}", text, flags=re.UNICODE)
+    ratio = printable / len(text)
+    word_score = min(1.0, len(words) / max(1, len(text) / 24))
+    return ratio >= 0.90, round(ratio * word_score, 4), len(text)
+
+
+def _validate_output(extension: str, data: bytes, structure_hint: bool | None) -> tuple[bool | None, bool, float, int]:
+    if extension == ".png":
+        result = png_file.validate(data)
+        return result["valid"], result["valid"] and result.get("decoded_rows", 0) > 0, 1.0 if result["valid"] else 0.0, result.get("pixel_bytes", 0)
+    if extension == ".pdf":
+        result = pdf_file.validate(data)
+        return result["valid"], result["valid"] and result.get("text_strings", 0) > 0, 1.0 if result.get("text_strings", 0) else 0.0, result.get("text_strings", 0)
+    if extension == ".zip":
+        try:
+            with zipfile.ZipFile(__import__("io").BytesIO(data)) as archive:
+                infos = archive.infolist()
+                if len(infos) > zip_file.MAX_ENTRIES or sum(i.file_size for i in infos) > zip_file.MAX_TOTAL:
+                    return False, False, 0.0, 0
+                # Module already extracts and validates each entry; this is archive openness only.
+                return True, bool(infos), 1.0 if infos else 0.0, len(infos)
+        except (OSError, zipfile.BadZipFile, RuntimeError):
+            return False, False, 0.0, 0
+    if extension == ".json":
+        try:
+            value = json.loads(data.decode("utf-8"))
+            units = list(json_file._flatten(value))
+            return True, bool(units), 1.0 if units else 0.0, len(units)
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+            return False, False, 0.0, 0
+    if extension == ".csv":
+        try:
+            rows = [row for row in csv.reader(io.StringIO(data.decode("utf-8"), newline=""), strict=True) if row]
+            valid = bool(rows) and len({len(row) for row in rows}) == 1
+            return valid, valid, 1.0 if valid else 0.0, sum(len(row) for row in rows)
+        except (UnicodeDecodeError, csv.Error):
+            return False, False, 0.0, 0
+    if extension == ".txt":
+        readable, score, chars = _text_metrics(data)
+        return readable, readable, score, chars
+    readable, score, chars = _text_metrics(data)
+    if structure_hint is True:
+        return True, readable, score, chars
+    return None, readable, score, chars
+
+
+def _detect_suffix(data: bytes, fallback: str) -> str:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if data.startswith(b"%PDF-"):
+        return ".pdf"
+    if data.startswith(b"PK\x03\x04") or data.startswith(b"PK\x05\x06"):
+        return ".zip"
+    return fallback.lower()
+
+
+def recover_candidates(input_path: str | Path, output_dir: str | Path, *, sandbox_root: str | Path | None = None) -> dict:
+    """Run format strategies independently, preserve each output and rank candidates.
+
+    The command-line path is confined to synthetic/lab directories. `sandbox_root`
+    exists for isolated tests; callers should not expose it as a user option.
+    """
+    source_raw = Path(input_path)
+    root = Path(sandbox_root).resolve() if sandbox_root is not None else Path(__file__).resolve().parents[3]
+    if source_raw.is_symlink():
+        raise ValueError("input symlinks are rejected")
+    source = _inside(source_raw, root)
+    if not source.is_file():
+        raise FileNotFoundError(source)
+    if sandbox_root is None and not _allowed_source(source, root):
+        raise ValueError("input must be inside fixtures, experiment runs, recovered, or work")
+    out_root = _inside(Path(output_dir), root)
+    allowed_outputs = ["recovered", "experiments/runs", "work"]
+    if sandbox_root is None and not any(_is_relative_to(out_root, (root / d).resolve()) for d in allowed_outputs):
+        raise ValueError("output must be inside recovered, experiment runs, or work")
+    out_root.mkdir(parents=True, exist_ok=True)
+    report_path = out_root / "recovery_report.json"
+    if report_path.exists():
+        raise FileExistsError(f"Refusing to overwrite recovery report: {report_path}")
+
+    source_bytes = source.read_bytes()
+    input_hash = hashlib.sha256(source_bytes).hexdigest()
+    suffix = _detect_suffix(source_bytes[:16], source.suffix.lower())
+    strategy_names = _BY_EXTENSION.get(suffix, [])
+    candidates = []
+    for strategy_name in strategy_names:
+        strategy = _STRATEGIES[strategy_name]
+        strategy_dir = out_root / "candidates" / strategy.name
+        strategy_dir.mkdir(parents=True, exist_ok=True)
+        artifacts = strategy.recover(source)
+        for index, artifact in enumerate(artifacts, 1):
+            name = Path(artifact.filename).name
+            name = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip(" .")[:160]
+            if not name or name in {".", ".."}:
+                name = f"artifact-{index:03d}{artifact.extension}"
+            target = _inside(strategy_dir / name, root)
+            if not _is_relative_to(target, strategy_dir.resolve()):
+                raise ValueError("strategy proposed an unsafe output path")
+            with target.open("xb") as stream:
+                stream.write(artifact.data)
+            format_valid, readable, readability_score, content_size = _validate_output(artifact.extension, artifact.data, artifact.structure_hint)
+            if artifact.structure_hint is False:
+                format_valid = False
+            evidence = artifact.evidence
+            container_verified = any(bool(evidence.get(key)) for key in ("crc32_valid", "all_entry_crcs_valid", "zlib_stream_verified", "full_pixel_content"))
+            unchanged = artifact.extension == source.suffix.lower() and hashlib.sha256(artifact.data).hexdigest() == input_hash
+            classification = "RECUPERACIÓN FUNCIONAL" if format_valid is True and readable else "RECUPERACIÓN PARCIAL" if artifact.data and (readable or container_verified) else "NO RECUPERABLE"
+            if unchanged and format_valid is True:
+                classification = "ENTRADA VÁLIDA; COPIA SIN CAMBIOS"
+            candidates.append({
+                "strategy": strategy.name, "candidate_path": str(target), "extension": artifact.extension,
+                "sha256": hashlib.sha256(artifact.data).hexdigest(), "size_bytes": len(artifact.data),
+                "format_open_success": format_valid, "readable_content": readable,
+                "readability_score": readability_score, "content_size": content_size,
+                "source_bytes_verified": artifact.source_bytes_verified,
+                "source_ranges": [list(r) for r in artifact.source_ranges],
+                "structured_content_preserved": artifact.structured_content_preserved,
+                "container_integrity_verified": container_verified,
+                "classification": classification, "input_unchanged_copy": unchanged,
+                "note": artifact.note, "evidence": evidence,
+            })
+
+    def rank(candidate: dict) -> tuple:
+        return (
+            candidate["format_open_success"] is True,
+            candidate["readable_content"],
+            candidate["container_integrity_verified"],
+            candidate["structured_content_preserved"],
+            candidate["content_size"],
+            candidate["source_bytes_verified"],
+            candidate["extension"] == source.suffix.lower(),
+        )
+
+    best = max(candidates, key=rank) if candidates else None
+    for candidate in candidates:
+        candidate["selected_best"] = candidate is best
+    report = {
+        "input_path": str(source), "input_size_bytes": len(source_bytes), "input_sha256": input_hash,
+        "detected_format": suffix.lstrip("."), "strategies_run": strategy_names,
+        "candidate_count": len(candidates), "best_candidate": best["candidate_path"] if best else None,
+        "best_candidate_selection": "validity, readable content, verified container evidence, content size, preserved source bytes, then native suffix",
+        "full_recovery_verified": False,
+        "candidates": candidates,
+    }
+    with report_path.open("x", encoding="utf-8") as stream:
+        json.dump(report, stream, indent=2, ensure_ascii=False)
+        stream.write("\n")
+    return report
+
+
+def _is_relative_to(path: Path, parent: Path) -> bool:
+    try:
+        path.relative_to(parent)
+        return True
+    except ValueError:
+        return False

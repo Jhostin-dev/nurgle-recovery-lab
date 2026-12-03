@@ -1,0 +1,1 @@
+{"status":"aborted","reason":"The first matrix attempt stopped on a malformed synthetic ZIP before BadZipFile was caught. Its partial synthetic artifacts are preserved and excluded from analysis."}

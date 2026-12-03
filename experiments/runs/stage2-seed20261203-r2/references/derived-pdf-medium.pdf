@@ -1,0 +1,64 @@
+%PDF-1.4
+%synthetic fixture
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 1632 >>
+stream
+BT /F1 10 Tf 30 760 Td (Synthetic line 0000) Tj ET
+BT /F1 10 Tf 30 750 Td (Synthetic line 0001) Tj ET
+BT /F1 10 Tf 30 740 Td (Synthetic line 0002) Tj ET
+BT /F1 10 Tf 30 730 Td (Synthetic line 0003) Tj ET
+BT /F1 10 Tf 30 720 Td (Synthetic line 0004) Tj ET
+BT /F1 10 Tf 30 710 Td (Synthetic line 0005) Tj ET
+BT /F1 10 Tf 30 700 Td (Synthetic line 0006) Tj ET
+BT /F1 10 Tf 30 690 Td (Synthetic line 0007) Tj ET
+BT /F1 10 Tf 30 680 Td (Synthetic line 0008) Tj ET
+BT /F1 10 Tf 30 670 Td (Synthetic line 0009) Tj ET
+BT /F1 10 Tf 30 660 Td (Synthetic line 0010) Tj ET
+BT /F1 10 Tf 30 650 Td (Synthetic line 0011) Tj ET
+BT /F1 10 Tf 30 640 Td (Synthetic line 0012) Tj ET
+BT /F1 10 Tf 30 630 Td (Synthetic line 0013) Tj ET
+BT /F1 10 Tf 30 620 Td (Synthetic line 0014) Tj ET
+BT /F1 10 Tf 30 610 Td (Synthetic line 0015) Tj ET
+BT /F1 10 Tf 30 600 Td (Synthetic line 0016) Tj ET
+BT /F1 10 Tf 30 590 Td (Synthetic line 0017) Tj ET
+BT /F1 10 Tf 30 580 Td (Synthetic line 0018) Tj ET
+BT /F1 10 Tf 30 570 Td (Synthetic line 0019) Tj ET
+BT /F1 10 Tf 30 560 Td (Synthetic line 0020) Tj ET
+BT /F1 10 Tf 30 550 Td (Synthetic line 0021) Tj ET
+BT /F1 10 Tf 30 540 Td (Synthetic line 0022) Tj ET
+BT /F1 10 Tf 30 530 Td (Synthetic line 0023) Tj ET
+BT /F1 10 Tf 30 520 Td (Synthetic line 0024) Tj ET
+BT /F1 10 Tf 30 510 Td (Synthetic line 0025) Tj ET
+BT /F1 10 Tf 30 500 Td (Synthetic line 0026) Tj ET
+BT /F1 10 Tf 30 490 Td (Synthetic line 0027) Tj ET
+BT /F1 10 Tf 30 480 Td (Synthetic line 0028) Tj ET
+BT /F1 10 Tf 30 470 Td (Synthetic line 0029) Tj ET
+BT /F1 10 Tf 30 460 Td (Synthetic line 0030) Tj ET
+BT /F1 10 Tf 30 450 Td (Synthetic line 0031) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000028 00000 n 
+0000000077 00000 n 
+0000000134 00000 n 
+0000000260 00000 n 
+0000001943 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+2013
+%%EOF

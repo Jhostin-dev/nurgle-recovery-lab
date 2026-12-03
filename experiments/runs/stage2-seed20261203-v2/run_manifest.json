@@ -1,0 +1,200 @@
+{
+  "run_id": "stage2-seed20261203-v2",
+  "created_at": "2026-12-03T10:32:55.016539-05:00",
+  "python_version": "3.15.2",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "seed_base": 20261203,
+  "trials_per_case_profile": 3,
+  "simulation": "Python model; independent uniform position and byte draws, not bit-for-bit C++ std::mt19937/uniform_int_distribution",
+  "upstream_executable_used": false,
+  "profiles": [
+    {
+      "name": "low",
+      "density": 0.1,
+      "mode": 0
+    },
+    {
+      "name": "extreme",
+      "density": 0.6,
+      "mode": 1
+    },
+    {
+      "name": "manual-005",
+      "density": 0.05,
+      "mode": 0
+    },
+    {
+      "name": "manual-025",
+      "density": 0.25,
+      "mode": 0
+    },
+    {
+      "name": "manual-090",
+      "density": 0.9,
+      "mode": 0
+    },
+    {
+      "name": "manual-100",
+      "density": 1.0,
+      "mode": 0
+    }
+  ],
+  "reference_files": [
+    {
+      "name": "sample.txt",
+      "size_bytes": 52,
+      "sha256": "a769ac03ec531c33e7c8510cb26e96e6dc968c3cd1efcbec9c903c03528b27b0",
+      "source": "stage1 fixture"
+    },
+    {
+      "name": "sample.csv",
+      "size_bytes": 33,
+      "sha256": "bc106a3c87152674e009d309c84dbd770e63a45b4ec23e51ec71132c2d30e2be",
+      "source": "stage1 fixture"
+    },
+    {
+      "name": "sample.json",
+      "size_bytes": 51,
+      "sha256": "76059e83d7b02205aa1b4c3626897113f681a98fc9a25b85a1fe62292545ef2e",
+      "source": "stage1 fixture"
+    },
+    {
+      "name": "sample.png",
+      "size_bytes": 69,
+      "sha256": "b1ff9c8ea3a780bad09b346c423d2d0e46815926879b18e841d928376a946640",
+      "source": "stage1 fixture"
+    },
+    {
+      "name": "sample.zip",
+      "size_bytes": 243,
+      "sha256": "4f0c65088b1ac7fbb6eaf4e7e395e3c131bccf15022845751327bf70e5a9ac16",
+      "source": "stage1 fixture"
+    },
+    {
+      "name": "sample.pdf",
+      "size_bytes": 116,
+      "sha256": "778e39c3ce8ec37c0488f27867f76955e360282cdf987455acabdbd7c5eeb5a8",
+      "source": "stage1 fixture"
+    },
+    {
+      "name": "sample.nrlb",
+      "size_bytes": 27,
+      "sha256": "60989bd4c0affade635b5ea1f0edd5cfdb8c3dc2faa35cf395b9a469f117ad29",
+      "source": "stage1 fixture"
+    },
+    {
+      "name": "size-0.bin",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source": "stage1 fixture"
+    },
+    {
+      "name": "size-63.bin",
+      "size_bytes": 63,
+      "sha256": "7f963102afccacb03458e0e3ee8f51a234359aed99cb7ebfd33d5e47a095fcba",
+      "source": "stage1 fixture"
+    },
+    {
+      "name": "size-64.bin",
+      "size_bytes": 64,
+      "sha256": "30a1b375b49e0f1d5e00b6868bbfd471cbe5387806456cc11fd153c689bfe747",
+      "source": "stage1 fixture"
+    },
+    {
+      "name": "size-65.bin",
+      "size_bytes": 65,
+      "sha256": "ce4c5c9097270aaca5630ec6ca4b48c145a1bb24462589a0ec3f69cd5c9b2a5c",
+      "source": "stage1 fixture"
+    },
+    {
+      "name": "size-4095.bin",
+      "size_bytes": 4095,
+      "sha256": "d4c1e826b048b7e2dba57ac71811b038b736d24220be98c204d85d2e85fa104a",
+      "source": "stage1 fixture"
+    },
+    {
+      "name": "size-4096.bin",
+      "size_bytes": 4096,
+      "sha256": "f1a9116e64d5ce92231de69558afad42a650a9ee7ad481813ef824d649784ded",
+      "source": "stage1 fixture"
+    },
+    {
+      "name": "size-4097.bin",
+      "size_bytes": 4097,
+      "sha256": "06cf8609a22d2b0cff7a4b42237f8c72b522141d9aa9ac3c1387cba05cb77fec",
+      "source": "stage1 fixture"
+    },
+    {
+      "name": "derived-text-medium.txt",
+      "size_bytes": 1248,
+      "sha256": "42dd6bb3036420def7c074992ef0bf7bf2025bc30230c91cfc9566dc8b43def8",
+      "source": "derived synthetic fixture"
+    },
+    {
+      "name": "derived-text-large.txt",
+      "size_bytes": 12480,
+      "sha256": "da2411d872591a9fdf17d4c9d7a17639a268cdc5cb239689b5c54e4a426a12ea",
+      "source": "derived synthetic fixture"
+    },
+    {
+      "name": "derived-csv-medium.csv",
+      "size_bytes": 470,
+      "sha256": "583e8d58f496faa21012069131b5e0e0900233c4c6f36f158d0a5d9b99bf98a1",
+      "source": "derived synthetic fixture"
+    },
+    {
+      "name": "derived-csv-large.csv",
+      "size_bytes": 4574,
+      "sha256": "b410430bda41897afc80fc429d9e2b44e525556138f6a0dd28ee8c1f44fd0e14",
+      "source": "derived synthetic fixture"
+    },
+    {
+      "name": "derived-json-medium.json",
+      "size_bytes": 1122,
+      "sha256": "077968adab0ba26c2ab555cd26b18393a52652f65f70e1d84e19c89f1dde7a98",
+      "source": "derived synthetic fixture"
+    },
+    {
+      "name": "derived-json-large.json",
+      "size_bytes": 11554,
+      "sha256": "c85e9a73b54324bc7ebacbe0e560c37070d8d927704434a9341a0c2687f89bf8",
+      "source": "derived synthetic fixture"
+    },
+    {
+      "name": "derived-png-medium.png",
+      "size_bytes": 1047,
+      "sha256": "182fed6bc656b36486c9294be18a189e6b0c381dd28f0b679cc01e988cc059cc",
+      "source": "derived synthetic fixture"
+    },
+    {
+      "name": "derived-png-large.png",
+      "size_bytes": 1662,
+      "sha256": "4d016cb29fb8f165ac0dca20e38514d4ff84113001b5abf2dd00cdfe0d82e48e",
+      "source": "derived synthetic fixture"
+    },
+    {
+      "name": "derived-pdf-medium.pdf",
+      "size_bytes": 2197,
+      "sha256": "bc37ddfff3723893a07e0ef7b5f8bc4c60b961262ec6e538a0a6f5d047f00ac8",
+      "source": "derived synthetic fixture"
+    },
+    {
+      "name": "derived-pdf-large.pdf",
+      "size_bytes": 16875,
+      "sha256": "c61ed97e7aab9408bf4c650cd33f9a02362671324fe4a9cc0a962bf6b1f52875",
+      "source": "derived synthetic fixture"
+    },
+    {
+      "name": "derived-zip-medium.zip",
+      "size_bytes": 3022,
+      "sha256": "346a3d8244abf993c29921a413d2df03f67ebb49ce53f7c35d5bc47afaa154fb",
+      "source": "derived synthetic fixture"
+    },
+    {
+      "name": "derived-zip-large.zip",
+      "size_bytes": 30022,
+      "sha256": "0919e0e2a37f4dc66bd2ba54216cc8c01daa05baddb234ac4af3cf2bbb87c16f",
+      "source": "derived synthetic fixture"
+    }
+  ]
+}

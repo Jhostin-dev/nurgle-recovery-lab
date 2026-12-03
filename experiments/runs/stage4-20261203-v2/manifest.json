@@ -1,0 +1,17 @@
+{
+  "run_id": "stage4-20261203-v2",
+  "generated_utc": "2026-12-03T16:41:37.204203+00:00",
+  "trial_count": 378,
+  "same_seed_policy": "Existing references use the v3 seed derivation; new fixtures use this run id.",
+  "reference_source": "C:\\Users\\jhost\\Documents\\Codex\\2026-12-03\\proyecto-nurgle-recovery-lab-investigaci-n\\experiments\\runs\\stage2-seed20261203-v3\\references",
+  "new_reference_sha256": {
+    "stage4-png-multi-idat.png": "4ed24ea06b8d32d273613d99070024b4f2520f3331d92c6f2d2ef2ffdff5b9be",
+    "stage4-pdf-flate.pdf": "ee3c3f8b7df1012ec710d514ca4e50da2620461e00d6ea743f44ad13eaa5cd88",
+    "stage4-zip-descriptor.zip": "5fb70ef593cf5d536ae098f056bc4a763a52650df0906a32cb0d5ebb520a0d25"
+  },
+  "external_validators": {
+    "pdf": "Poppler pdfinfo when installed",
+    "zip": "Windows tar/libarchive when installed",
+    "png": "no independent PNG validator found"
+  }
+}

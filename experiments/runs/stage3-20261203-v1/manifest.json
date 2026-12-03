@@ -1,0 +1,58 @@
+{
+  "run_id": "stage3-20261203-v1",
+  "generated_utc": "2026-12-03T16:02:17.662767+00:00",
+  "engine": "Python simulation + recovery registry",
+  "references": [
+    "derived-csv-large.csv",
+    "derived-csv-medium.csv",
+    "derived-json-large.json",
+    "derived-json-medium.json",
+    "derived-pdf-large.pdf",
+    "derived-pdf-medium.pdf",
+    "derived-png-large.png",
+    "derived-png-medium.png",
+    "derived-text-large.txt",
+    "derived-text-medium.txt",
+    "derived-zip-large.zip",
+    "derived-zip-medium.zip",
+    "sample.csv",
+    "sample.json",
+    "sample.pdf",
+    "sample.png",
+    "sample.txt",
+    "sample.zip"
+  ],
+  "profiles": [
+    [
+      "low",
+      0.1,
+      0
+    ],
+    [
+      "extreme",
+      0.6,
+      1
+    ],
+    [
+      "manual-005",
+      0.05,
+      0
+    ],
+    [
+      "manual-025",
+      0.25,
+      0
+    ],
+    [
+      "manual-090",
+      0.9,
+      0
+    ],
+    [
+      "manual-100",
+      1.0,
+      0
+    ]
+  ],
+  "trials": 324
+}
