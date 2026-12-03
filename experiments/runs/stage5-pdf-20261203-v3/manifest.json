@@ -1,0 +1,20 @@
+{
+  "run_id": "stage5-pdf-20261203-v3",
+  "generated_utc": "2026-12-03T18:12:36.872228+00:00",
+  "method": "synthetic one-page PDFs; preserve all bytes except replace the final ET operator with same-length XX",
+  "baseline": "previous complete BT..ET region gate emulated with its strict regex",
+  "v5": "current bounded parser; salvage only explicit Tj/TJ operands in an unterminated text object",
+  "payload_sizes_bytes": [
+    12,
+    24,
+    40,
+    64,
+    80
+  ],
+  "repetitions_per_size": 4,
+  "trial_count": 20,
+  "max_pdf_bytes": 33554432,
+  "max_stream_bytes": 8388608,
+  "max_total_stream_bytes": 33554432,
+  "external_validator": "Poppler pdfinfo when available; no installation attempted"
+}

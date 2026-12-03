@@ -30,9 +30,9 @@ def multi_idat_png():
     return b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", ihdr) + png_chunk(b"IDAT", compressed[:split]) + png_chunk(b"IDAT", compressed[split:]) + png_chunk(b"IEND", b"")
 
 
-def pdf_with_flate_text(text):
+def pdf_with_flate_text(text, end_operator=b"ET"):
     literal = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)").encode("ascii")
-    stream = zlib.compress(b"BT /F1 12 Tf 35 760 Td (" + literal + b") Tj ET\n")
+    stream = zlib.compress(b"BT /F1 12 Tf 35 760 Td (" + literal + b") Tj " + end_operator + b"\n")
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -202,6 +202,53 @@ class PdfRecoveryTests(unittest.TestCase):
         stream_object = next(o for o in result["evidence"]["objects"] if o["stream"])
         self.assertTrue(stream_object["stream_length_verified"])
         self.assertFalse(stream_object["complete"])
+
+    def test_unterminated_text_object_salvages_only_explicit_text_operand(self):
+        expected = "Authentic text contains ET inside its literal"
+        data = pdf_file._build_pdf([expected])
+        stream_start = data.find(b"\nstream\n") + len(b"\nstream\n")
+        stream_end = data.find(b"endstream", stream_start)
+        operator = data.rfind(b"\nET\n", stream_start, stream_end)
+        self.assertGreaterEqual(operator, stream_start)
+        damaged = data[:operator] + b"\nXX\n" + data[operator + len(b"\nET\n"):]
+        path = self.root / "unterminated-text.pdf"
+        path.write_bytes(damaged)
+
+        result = pdf_file.recover(path)
+        text_artifact = next(a for a in result["artifacts"] if a["extension"] == ".txt")
+        self.assertEqual(text_artifact["data"].decode("utf-8"), expected + "\n")
+        self.assertTrue(any("Unterminated BT text object" in warning for warning in result["evidence"]["warnings"]))
+        self.assertEqual(path.read_bytes(), damaged)
+
+    def test_unterminated_text_object_does_not_salvage_operand_without_tj(self):
+        data = pdf_file._build_pdf(["This literal was not shown by a text operator"])
+        stream_start = data.find(b"\nstream\n") + len(b"\nstream\n")
+        stream_end = data.find(b"endstream", stream_start)
+        operator = data.rfind(b"\nET\n", stream_start, stream_end)
+        text_show = data.find(b"Tj", stream_start, stream_end)
+        self.assertGreaterEqual(operator, stream_start)
+        self.assertGreaterEqual(text_show, stream_start)
+        damaged = bytearray(data)
+        damaged[operator + 1:operator + 3] = b"XX"
+        damaged[text_show:text_show + 2] = b"XX"
+        path = self.root / "unterminated-no-show.pdf"
+        path.write_bytes(damaged)
+
+        result = pdf_file.recover(path)
+        self.assertFalse(any(a["extension"] == ".txt" for a in result["artifacts"]))
+        self.assertTrue(any("Unterminated BT text object" in warning for warning in result["evidence"]["warnings"]))
+
+    def test_unterminated_text_object_salvages_text_from_flate_stream(self):
+        expected = "Flate-compressed authentic text survives a damaged ET operator"
+        data = pdf_with_flate_text(expected, end_operator=b"XX")
+        path = self.root / "unterminated-flate.pdf"
+        path.write_bytes(data)
+
+        result = pdf_file.recover(path)
+        text_artifact = next(a for a in result["artifacts"] if a["extension"] == ".txt")
+        stream_object = next(obj for obj in result["evidence"]["objects"] if obj["stream"])
+        self.assertTrue(stream_object["decoded_stream"])
+        self.assertEqual(text_artifact["data"].decode("utf-8"), expected + "\n")
 
 
 class ZipRecoveryTests(unittest.TestCase):
