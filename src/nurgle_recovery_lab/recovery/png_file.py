@@ -208,8 +208,10 @@ def _parse_chunks(raw: bytes) -> tuple[list[Chunk], list[str], bool]:
                 if valid and repaired_kind is not None and not corrected:
                     notes.append(f"Repaired damaged {repaired_kind.decode('ascii')} chunk type at offset {pos} using intact CRC")
                 if effective_kind == b"IDAT" and not valid:
-                    recovered_idat = _recover_idat_to_next_valid(raw, pos, length, notes)
-                    if recovered_idat is not None:
+                    boundary_notes: list[str] = []
+                    recovered_idat = _recover_idat_to_next_valid(raw, pos, length, boundary_notes)
+                    if recovered_idat is not None and recovered_idat.crc_valid:
+                        notes.extend(boundary_notes)
                         chunks.append(recovered_idat)
                         pos = recovered_idat.end
                         continue
@@ -349,13 +351,15 @@ def validate(data: bytes) -> dict:
         structural_notes.append("PLTE length must be 3 to 768 bytes and divisible by three")
     if palette_chunks and idat_positions and kinds.index(b"PLTE") > idat_positions[0]:
         structural_notes.append("PLTE must precede IDAT")
+    expected = (width * channels + 1) * height
+    if expected > MAX_DECODED:
+        return {"valid": False, "notes": notes + ["Decoded image exceeds safety limit"], "width": width, "height": height, "decoded_rows": 0}
     idat = b"".join(chunk.data for chunk in chunks if chunk.kind == b"IDAT")
     try:
         dec = zlib.decompressobj()
-        pixels = dec.decompress(idat, MAX_DECODED + 1)
-        if len(pixels) > MAX_DECODED or dec.unconsumed_tail:
-            return {"valid": False, "notes": notes + ["Decoded image exceeds safety limit"], "width": width, "height": height, "decoded_rows": 0}
-        pixels += dec.flush(MAX_DECODED + 1 - len(pixels))
+        pixels = dec.decompress(idat, expected + 1)
+        if len(pixels) != expected or dec.unconsumed_tail:
+            raise zlib.error("decoded size does not match IHDR")
         if not dec.eof or dec.unused_data:
             raise zlib.error("incomplete or trailing zlib stream")
     except zlib.error as exc:
