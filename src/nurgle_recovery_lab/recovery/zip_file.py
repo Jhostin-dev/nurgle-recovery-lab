@@ -333,6 +333,8 @@ def _local_recovery(data: bytes, warnings: list[str], *, stored_only: bool = Fal
     index = 0
     total_out = 0
     descriptor_scan_budget = MAX_STORED_DESCRIPTOR_SCAN
+    payload_budget = MAX_ARCHIVE
+    header_attempts = 0
     while offset + LOCAL.size <= len(data) and len(artifacts) < MAX_ENTRIES:
         if struct.unpack_from("<I", data, offset)[0] != LOCAL_SIGNATURE:
             found = data.find(b"PK\x03\x04", offset + 1)
@@ -345,6 +347,10 @@ def _local_recovery(data: bytes, warnings: list[str], *, stored_only: bool = Fal
         except struct.error:
             break
         start = offset + LOCAL.size
+        header_attempts += 1
+        if header_attempts > MAX_ENTRIES:
+            warnings.append("Local-header scan reached its attempt limit")
+            break
         name_end, body_start = start + name_len, start + name_len + extra_len
         data_end = body_start + compressed_size
         safe_header = (
@@ -377,8 +383,15 @@ def _local_recovery(data: bytes, warnings: list[str], *, stored_only: bool = Fal
             content, data_end = descriptor
             crc_ok = True  # Descriptor size and CRC were checked inside _read_descriptor.
         else:
+            if compressed_size > payload_budget:
+                warnings.append("Local-header scan reached its payload budget")
+                break
+            payload_budget -= compressed_size
+            if uncompressed_size > 1000 * max(compressed_size, 1):
+                offset += 4
+                continue
             compressed = data[body_start:data_end]
-            content = compressed if method == zipfile.ZIP_STORED else _inflate_raw(compressed, MAX_ENTRY)
+            content = compressed if method == zipfile.ZIP_STORED else _inflate_raw(compressed, uncompressed_size)
             crc_ok = content is not None and len(content) == uncompressed_size and zlib.crc32(content) & 0xFFFFFFFF == crc
         if crc_ok:
             index += 1
@@ -396,7 +409,7 @@ def _local_recovery(data: bytes, warnings: list[str], *, stored_only: bool = Fal
             offset = data_end
         else:
             warnings.append(f"Entry at local-header offset {offset} failed size/decompression/CRC verification")
-            offset = data_end if data_end > offset else offset + 4
+            offset += 4
     return artifacts
 
 
