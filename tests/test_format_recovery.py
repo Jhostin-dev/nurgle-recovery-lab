@@ -203,6 +203,41 @@ class PdfRecoveryTests(unittest.TestCase):
         self.assertTrue(stream_object["stream_length_verified"])
         self.assertFalse(stream_object["complete"])
 
+    def test_unterminated_text_object_salvages_only_explicit_text_operand(self):
+        expected = "Authentic text contains ET inside its literal"
+        data = pdf_file._build_pdf([expected])
+        stream_start = data.find(b"\nstream\n") + len(b"\nstream\n")
+        stream_end = data.find(b"endstream", stream_start)
+        operator = data.rfind(b"\nET\n", stream_start, stream_end)
+        self.assertGreaterEqual(operator, stream_start)
+        damaged = data[:operator] + b"\nXX\n" + data[operator + len(b"\nET\n"):]
+        path = self.root / "unterminated-text.pdf"
+        path.write_bytes(damaged)
+
+        result = pdf_file.recover(path)
+        text_artifact = next(a for a in result["artifacts"] if a["extension"] == ".txt")
+        self.assertEqual(text_artifact["data"].decode("utf-8"), expected + "\n")
+        self.assertTrue(any("Unterminated BT text object" in warning for warning in result["evidence"]["warnings"]))
+        self.assertEqual(path.read_bytes(), damaged)
+
+    def test_unterminated_text_object_does_not_salvage_operand_without_tj(self):
+        data = pdf_file._build_pdf(["This literal was not shown by a text operator"])
+        stream_start = data.find(b"\nstream\n") + len(b"\nstream\n")
+        stream_end = data.find(b"endstream", stream_start)
+        operator = data.rfind(b"\nET\n", stream_start, stream_end)
+        text_show = data.find(b"Tj", stream_start, stream_end)
+        self.assertGreaterEqual(operator, stream_start)
+        self.assertGreaterEqual(text_show, stream_start)
+        damaged = bytearray(data)
+        damaged[operator + 1:operator + 3] = b"XX"
+        damaged[text_show:text_show + 2] = b"XX"
+        path = self.root / "unterminated-no-show.pdf"
+        path.write_bytes(damaged)
+
+        result = pdf_file.recover(path)
+        self.assertFalse(any(a["extension"] == ".txt" for a in result["artifacts"]))
+        self.assertTrue(any("Unterminated BT text object" in warning for warning in result["evidence"]["warnings"]))
+
 
 class ZipRecoveryTests(unittest.TestCase):
     def setUp(self):
