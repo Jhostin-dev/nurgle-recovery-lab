@@ -1,0 +1,19 @@
+{
+  "run_id": "stage5-png-matrix-20261203-v1",
+  "generated_utc": "2026-12-03T18:26:30.432729+00:00",
+  "trial_count": 378,
+  "same_seed_policy": "Existing references use the v3 seed derivation; new fixtures use new_fixture_seed_run_id.",
+  "new_fixture_seed_run_id": "stage4-20261203-v1",
+  "reused_new_references_from": "stage4-20261203-v1",
+  "reference_source": "experiments/runs/stage2-seed20261203-v3/references",
+  "new_reference_sha256": {
+    "stage4-png-multi-idat.png": "4ed24ea06b8d32d273613d99070024b4f2520f3331d92c6f2d2ef2ffdff5b9be",
+    "stage4-pdf-flate.pdf": "ee3c3f8b7df1012ec710d514ca4e50da2620461e00d6ea743f44ad13eaa5cd88",
+    "stage4-zip-descriptor.zip": "5684bb7c045d4f61dcdf81b5e564ec1a237b022651a5ed186ebf04b1bc7956a9"
+  },
+  "external_validators": {
+    "pdf": "Poppler pdfinfo when installed",
+    "zip": "Windows tar/libarchive when installed",
+    "png": "no independent PNG validator found"
+  }
+}

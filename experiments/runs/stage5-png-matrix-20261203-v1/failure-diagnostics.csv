@@ -1,0 +1,26 @@
+format,diagnostic,count
+.zip,End-of-central-directory record not found or malformed,55
+.pdf,PDF EOF marker missing,50
+.png,No CRC-valid chunk found after offset 8,44
+.png,IHDR chunk CRC mismatch at offset 8,16
+.zip,Multi-disk ZIP is unsupported,7
+.pdf,Object 2 has no endobj marker,5
+.pdf,PDF trailer or xref-stream marker missing,5
+.pdf,Object 5 has no endobj marker,4
+.zip,"ZIP exceeds the 5,000-entry limit.",4
+.png,Recovered IHDR type/length from its fixed layout; parameters are plausible but its CRC is invalid,3
+.png,IHDR chunk not found at the beginning of the parsed stream,3
+.zip,Central directory bounds exceed the archive,3
+.pdf,Inspected 4 complete PDF objects and extracted 0 text strings.,2
+.png,IDAT chunk CRC mismatch at offset 33,2
+.zip,Central directory unavailable: BadZipFile; attempting bounded local-header recovery,2
+.png,Recovered IHDR type/length from its fixed layout and valid CRC,2
+.pdf,Inspected 1 complete PDF objects and extracted 0 text strings.,1
+.pdf,Inspected 2 complete PDF objects and extracted 0 text strings.,1
+.pdf,Object 3 has no endobj marker,1
+.pdf,Object 1 has no endobj marker,1
+.pdf,Inspected 3 complete PDF objects and extracted 27 text strings.,1
+.png,No CRC-valid chunk found after offset 33,1
+.pdf,Inspected 3 complete PDF objects and extracted 0 text strings.,1
+.png,Recovered IDAT boundary from next CRC-valid chunk at offset 1288; IDAT CRC damaged,1
+.zip,Entry failed CRC/decompression: safe/descrpptor-a.tit (BadZipFile),1
