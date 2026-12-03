@@ -12,9 +12,12 @@ MAX_IDATS = 4096
 
 def recover(path: Path) -> dict:
     empty = {"artifacts": []}
+    length = path.stat().st_size
+    if not 45 <= length <= png.MAX_FILE:
+        return empty
     with path.open("rb") as stream:
-        raw = stream.read(png.MAX_FILE + 1)
-    if len(raw) > png.MAX_FILE or raw[:16] != png.SIGNATURE + b"\0\0\0\rIHDR":
+        raw = stream.read(min(length + 1, png.MAX_FILE + 1))
+    if len(raw) != length or raw[:16] != png.SIGNATURE + b"\0\0\0\rIHDR":
         return empty
     if len(raw) < 45 or raw[37:41] != b"IDAT":
         return empty
