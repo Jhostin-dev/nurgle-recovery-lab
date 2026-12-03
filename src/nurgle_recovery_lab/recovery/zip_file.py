@@ -82,19 +82,49 @@ def _read_descriptor(
         # Stored data has no end marker. Search only a fixed, archive-wide
         # budget and accept a candidate descriptor only when sizes and CRC fit.
         max_content = min(MAX_ENTRY, max(0, len(data) - body_start - 12), max(0, scan_budget))
-        stop = min(len(data), body_start + max_content + 16)
-        marker = data.find(b"PK\x07\x08", body_start, stop)
-        while marker >= 0:
-            content_size = marker - body_start
-            content = data[body_start:marker]
-            if content_size <= max_content and marker + 16 <= len(data):
-                _sig, crc, csize, usize = struct.unpack_from("<4sIII", data, marker)
-                if csize == usize == content_size and zlib.crc32(content) & 0xFFFFFFFF == crc:
-                    return (content, marker + 16), content_size
-            marker = data.find(b"PK\x07\x08", marker + 4, stop)
+        def candidate(descriptor_at: int, *, signed: bool = False) -> tuple[bytes, int] | None:
+            descriptor_size = 16 if signed else 12
+            content_size = descriptor_at - body_start
+            if content_size < 0 or content_size > max_content or descriptor_at + descriptor_size > len(data):
+                return None
+            if signed:
+                signature, crc, compressed_size, uncompressed_size = struct.unpack_from("<4sIII", data, descriptor_at)
+                if signature != b"PK\x07\x08":
+                    return None
+            else:
+                crc, compressed_size, uncompressed_size = struct.unpack_from("<III", data, descriptor_at)
+            if compressed_size != uncompressed_size or compressed_size != content_size:
+                return None
+            content = data[body_start:descriptor_at]
+            if zlib.crc32(content) & 0xFFFFFFFF != crc:
+                return None
+            return content, descriptor_at + descriptor_size
+
+        # Most truncated archives end at the descriptor or retain the next
+        # local/central header. Test these likely boundaries before byte scan.
+        eof_candidate = candidate(len(data) - 12)
+        if eof_candidate is not None:
+            return eof_candidate, len(data) - 12 - body_start
+
+        search_stop = min(len(data), body_start + max_content + 13)
+        signatures = (
+            (b"PK\x07\x08", 0, True),
+            (b"PK\x03\x04", 12, False),
+            (b"PK\x01\x02", 12, False),
+            (b"PK\x05\x06", 12, False),
+        )
+        candidate_checks = 0
+        for marker_bytes, backtrack, signed in signatures:
+            marker = data.find(marker_bytes, body_start, search_stop)
+            while marker >= 0 and candidate_checks < 64:
+                candidate_checks += 1
+                found = candidate(marker - backtrack, signed=signed)
+                if found is not None:
+                    return found, marker - backtrack - body_start
+                marker = data.find(marker_bytes, marker + 1, search_stop)
+
         # ZIP permits an unsigned 12-byte descriptor. For stored entries the
-        # only bounded delimiter is the descriptor's self-consistent size and
-        # CRC, so test candidate offsets linearly instead of guessing content.
+        # descriptor's self-consistent size and CRC is the fallback delimiter.
         last = min(len(data) - 12, body_start + max_content)
         for descriptor_at in range(body_start, last + 1):
             content_size = descriptor_at - body_start
@@ -199,6 +229,7 @@ def _central_recovery(data: bytes, warnings: list[str], known_names: set[str] | 
             "note": "Entry content verified against central-directory size and CRC; no source path was used for output.",
         })
     return output
+
 
 
 def external_validate(path: Path, *, timeout: float = 5.0) -> dict:
