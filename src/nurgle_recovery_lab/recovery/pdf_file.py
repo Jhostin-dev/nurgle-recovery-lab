@@ -11,7 +11,10 @@ from pathlib import Path
 MAX_PDF = 32 * 1024 * 1024
 MAX_STREAM = 8 * 1024 * 1024
 MAX_TOTAL_STREAMS = 32 * 1024 * 1024
-OBJECT_RE = re.compile(rb"(?m)(\d+)\s+(\d+)\s+obj\b")
+OBJECT_RE = re.compile(rb"(?m)(\d{1,10})\s+(\d{1,5})\s+obj\b")
+STREAM_RE = re.compile(rb"\bstream(?:\r\n|\n|\r)")
+LENGTH_RE = re.compile(rb"/Length\s+(\d{1,10})(?!\d)(?:\s+(\d{1,5})\s+R\b)?")
+INTEGER_OBJECT_RE = re.compile(rb"[\x00\t\n\f\r ]*(\d{1,10})\s+endobj\b")
 
 # Narrow grammar for self-contained plain ASCII text-show records. Requiring
 # whole lines keeps arbitrary literals, comments and incomplete operators out.
@@ -234,7 +237,13 @@ def _objects(data: bytes) -> tuple[list[dict], list[str]]:
         following = OBJECT_RE.search(data, search_from)
         return -1 if following is not None and (end < 0 or following.start() < end) else end
 
+    lengths = {}
     for match in matches:
+        key = match.group(1), match.group(2)
+        integer = INTEGER_OBJECT_RE.match(data, match.end())
+        lengths[key] = int(integer.group(1)) if integer and key not in lengths else None
+
+    for index, match in enumerate(matches):
         if match.start() < cursor:
             continue  # A byte sequence inside a length-delimited stream is not a new object.
         number = int(match.group(1))
@@ -242,37 +251,40 @@ def _objects(data: bytes) -> tuple[list[dict], list[str]]:
                   "stream": False, "decoded_stream": False, "text_items": [], "complete": False,
                   "stream_length_verified": False, "endstream_present": False}
         endobj = _endobj_before_next_object(match.end())
-        stream_marker = re.search(rb"\bstream\r?\n", data[match.end():min(len(data), match.end() + MAX_STREAM + 65536)])
+        next_object = matches[index + 1].start() if index + 1 < len(matches) else len(data)
+        dictionary_end = min(next_object, match.end() + 65536, endobj if endobj >= 0 else len(data))
+        stream_marker = STREAM_RE.search(data, match.end(), dictionary_end)
         stream_start = None
         dictionary = b""
         if stream_marker:
-            absolute_start = match.end() + stream_marker.start()
-            # A stream marker must belong to this object's dictionary, before its first endobj.
-            if endobj < 0 or absolute_start < endobj:
-                stream_start = match.end() + stream_marker.end()
-                dictionary = data[match.end():absolute_start]
+            stream_start = stream_marker.end()
+            dictionary = data[match.end():stream_marker.start()]
         stream_end_marker = None
         raw_stream = None
         if stream_start is not None:
-            length_match = re.search(rb"/Length\s+(\d+)\b(?!\s+\d+\s+R)", dictionary)
+            length_match = LENGTH_RE.search(dictionary)
+            declared_length = None
             if length_match:
-                declared_length = int(length_match.group(1))
+                number_bytes, generation = length_match.groups()
+                declared_length = lengths.get((number_bytes, generation)) if generation else int(number_bytes)
+            if declared_length is not None:
                 end = stream_start + declared_length
                 if declared_length <= MAX_STREAM and end <= len(data):
-                    raw_stream = data[stream_start:end]
                     cursor_after = end
                     while cursor_after < len(data) and data[cursor_after] in (10, 13):
                         cursor_after += 1
                     if data.startswith(b"endstream", cursor_after):
+                        raw_stream = data[stream_start:end]
                         stream_end_marker = cursor_after
                         record["stream_length_verified"] = True
-                    else:
-                        warnings.append(f"Object {number} stream has a trusted /Length but no matching endstream marker")
+                    elif end <= next_object and not length_match.group(2):
+                        raw_stream = data[stream_start:end]
+                        warnings.append(f"Object {number} stream ends at its direct /Length without endstream confirmation")
                     record["end"] = end
                 else:
                     warnings.append(f"Object {number} /Length exceeds the stream limit or file bounds")
             if raw_stream is None:
-                endstream = data.find(b"endstream", stream_start, min(len(data), stream_start + MAX_STREAM + 1))
+                endstream = data.find(b"endstream", stream_start, min(next_object, stream_start + MAX_STREAM + 9))
                 if endstream >= 0:
                     raw_stream = data[stream_start:endstream].rstrip(b"\r\n")
                     stream_end_marker = endstream
