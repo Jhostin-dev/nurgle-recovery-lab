@@ -24,6 +24,20 @@ class Chunk:
     framing_valid: bool = True
 
 
+def _plausible_ihdr(body: bytes) -> bool:
+    """Accept only bounded parameters supported by this decoder when IHDR CRC is lost."""
+    if len(body) != 13:
+        return False
+    width, height, depth, color, comp, filt, interlace = struct.unpack(">IIBBBBB", body)
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(color)
+    expected = (width * channels + 1) * height if channels and width and height else MAX_DECODED + 1
+    return bool(
+        width and height and width * height <= 100_000_000
+        and expected <= MAX_DECODED and depth == 8 and channels is not None
+        and comp == 0 and filt == 0 and interlace == 0
+    )
+
+
 def _next_crc_valid_chunk(raw: bytes, after: int) -> tuple[int, bytes, bytes, int] | None:
     """Find a plausible next chunk boundary, requiring its full CRC to validate."""
     best = None
@@ -63,9 +77,13 @@ def _parse_chunks(raw: bytes) -> tuple[list[Chunk], list[str], bool]:
         if pos == 8 and len(raw) >= 33 and (length != 13 or kind != b"IHDR"):
             body = raw[16:29]
             stored = struct.unpack_from(">I", raw, 29)[0]
-            if zlib.crc32(b"IHDR" + body) & 0xFFFFFFFF == stored:
-                chunks.append(Chunk(b"IHDR", body, 8, 33, True, False))
-                notes.append("Recovered IHDR type/length from its fixed layout and valid CRC")
+            ihdr_crc_valid = zlib.crc32(b"IHDR" + body) & 0xFFFFFFFF == stored
+            if ihdr_crc_valid or _plausible_ihdr(body):
+                chunks.append(Chunk(b"IHDR", body, 8, 33, ihdr_crc_valid, False))
+                if ihdr_crc_valid:
+                    notes.append("Recovered IHDR type/length from its fixed layout and valid CRC")
+                else:
+                    notes.append("Recovered IHDR type/length from its fixed layout; parameters are plausible but its CRC is invalid")
                 pos = 33
                 continue
         if length <= MAX_CHUNK and end <= len(raw):
@@ -242,7 +260,7 @@ def validate(data: bytes) -> dict:
 def recover(path: Path) -> dict:
     raw = path.read_bytes()
     chunks, notes, signature_ok = _parse_chunks(raw)
-    evidence = {"signature_valid": signature_ok, "chunks": [], "warnings": notes}
+    evidence = {"signature_valid": signature_ok, "ihdr_crc_valid": bool(chunks and chunks[0].kind == b"IHDR" and chunks[0].crc_valid), "chunks": [], "warnings": notes}
     for chunk in chunks:
         evidence["chunks"].append({"type": chunk.kind.decode("ascii", "replace"), "offset": chunk.start, "length": len(chunk.data), "crc_valid": chunk.crc_valid, "framing_valid": chunk.framing_valid})
     input_check = validate(raw)
@@ -304,12 +322,15 @@ def recover(path: Path) -> dict:
     if not check["valid"]:
         return {"artifacts": [], "evidence": evidence, "note": "Rebuilt PNG failed independent structural validation."}
     all_crc = all(c.crc_valid and c.framing_valid for c in chunks)
-    full_pixels = stream_ok and output_height == height
+    ihdr_crc_valid = chunks[0].crc_valid
+    full_pixels = stream_ok and output_height == height and ihdr_crc_valid
     complete = full_pixels and all_crc and signature_ok
     if complete:
         note = "All chunks, CRCs, zlib checksum and scanlines validated; image pixels were preserved while a canonical PNG structure was written."
     elif full_pixels:
         note = "All pixel rows decoded and zlib checksum validated; damaged signature/chunk checksums or ancillary chunks were reconstructed/dropped."
+    elif stream_ok and output_height == height and not ihdr_crc_valid:
+        note = "All scanlines decoded under plausible IHDR parameters and the zlib checksum passed, but the IHDR CRC is invalid; pixel geometry is not verified."
     else:
         note = f"Rebuilt a cropped image from {output_height} complete scanlines; later image content is absent and was not invented."
     artifact = {
@@ -324,3 +345,4 @@ def recover(path: Path) -> dict:
         "note": note,
     }
     return {"artifacts": [artifact], "evidence": evidence, "note": note}
+

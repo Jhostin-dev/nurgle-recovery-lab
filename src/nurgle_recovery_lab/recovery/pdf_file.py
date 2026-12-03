@@ -95,61 +95,10 @@ def _decode_pdf_text(raw: bytes) -> str:
     return raw.decode("latin-1")
 
 
-def _text_regions(content: bytes, warnings: list[str] | None = None) -> list[tuple[int, int]]:
-    """Locate text-object bodies while ignoring strings and comments as operators."""
-    regions = []
-    active_start = None
-    i = 0
-    delimiters = b"\x00\t\n\x0c\r ()<>[]{}/%"
-    while i < len(content):
-        if content[i] in b"\x00\t\n\x0c\r ":
-            i += 1
-            continue
-        if content[i] == 37:  # comment
-            newline = content.find(b"\n", i)
-            i = len(content) if newline < 0 else newline + 1
-            continue
-        if content[i] == 40:
-            literal = _literal(content, i)
-            i = literal[1] if literal else len(content)
-            continue
-        if content[i] == 60 and content[i:i + 2] != b"<<":
-            hex_string = _hex_string(content, i)
-            if hex_string:
-                i = hex_string[1]
-                continue
-        if content[i] == 47:  # PDF name; /BT and /ET are not operators.
-            i += 1
-            while i < len(content) and content[i] not in delimiters:
-                i += 1
-            continue
-        token_start = i
-        while i < len(content) and content[i] not in delimiters:
-            i += 1
-        if token_start == i:
-            i += 1
-            continue
-        token = content[token_start:i]
-        if token == b"BT":
-            if active_start is not None:
-                regions.append((active_start, token_start))
-                if warnings is not None:
-                    warnings.append("Nested BT operator before ET; salvaged explicit text operands up to the next block")
-            active_start = i
-        elif token == b"ET" and active_start is not None:
-            regions.append((active_start, token_start))
-            active_start = None
-    if active_start is not None:
-        regions.append((active_start, len(content)))
-        if warnings is not None:
-            warnings.append("Unterminated BT text object; salvaged only explicit Tj/TJ operands before stream end")
-    return regions
-
-
-def _extract_text(content: bytes, warnings: list[str] | None = None) -> list[tuple[str, int, int]]:
+def _extract_text(content: bytes) -> list[tuple[str, int, int]]:
     found: list[tuple[str, int, int]] = []
-    for region_start, region_end in _text_regions(content, warnings):
-        body = content[region_start:region_end]
+    for region in re.finditer(rb"\bBT\b(.*?)\bET\b", content, flags=re.S):
+        body = region.group(1)
         i = 0
         while i < len(body):
             if body[i] == 37:  # comment
@@ -169,8 +118,8 @@ def _extract_text(content: bytes, warnings: list[str] | None = None) -> list[tup
             if (is_tj or array_tj) and raw:
                 text = _decode_pdf_text(raw)
                 if text and any(ch.isprintable() or ch in "\r\n\t" for ch in text):
-                    start_abs = region_start + i
-                    end_abs = region_start + end
+                    start_abs = region.start(1) + i
+                    end_abs = region.start(1) + end
                     found.append((text, start_abs, end_abs))
             i = end
     return found
@@ -274,7 +223,7 @@ def _objects(data: bytes) -> tuple[list[dict], list[str]]:
                 stream_total += len(stream)
                 if stream_total > MAX_TOTAL_STREAMS:
                     return objects, warnings + ["Total decoded PDF streams exceed 32 MiB limit"]
-                record["text_items"] = _extract_text(stream, warnings)
+                record["text_items"] = _extract_text(stream)
         if not record["stream"]:
             if endobj >= 0:
                 record["end"] = endobj + 6
