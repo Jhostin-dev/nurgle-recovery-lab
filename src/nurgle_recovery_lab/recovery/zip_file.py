@@ -15,6 +15,9 @@ MAX_ARCHIVE = 64 * 1024 * 1024
 MAX_ENTRY = 16 * 1024 * 1024
 MAX_TOTAL = 64 * 1024 * 1024
 MAX_ENTRIES = 5000
+# Bound the linear fallback scan for stored entries with unsigned descriptors.
+MAX_STORED_DESCRIPTOR_SCAN = 8 * 1024 * 1024
+MAX_ORPHAN_CENTRAL_RUNS = 8
 LOCAL = struct.Struct("<IHHHHHIIIHH")
 CENTRAL = struct.Struct("<4s6H3I5H2I")
 EOCD = struct.Struct("<4s4H2LH")
@@ -49,15 +52,17 @@ def _inflate_raw(data: bytes, limit: int) -> bytes | None:
         return None
 
 
-def _read_descriptor(data: bytes, body_start: int, method: int) -> tuple[bytes, int] | None:
+def _read_descriptor(
+    data: bytes, body_start: int, method: int, *, scan_budget: int = MAX_STORED_DESCRIPTOR_SCAN
+) -> tuple[tuple[bytes, int] | None, int]:
     """Recover a local entry whose sizes/CRC are in a trailing data descriptor."""
-    remaining = data[body_start:]
+    remaining = memoryview(data)[body_start:]
     if method == zipfile.ZIP_DEFLATED:
         try:
             decoder = zlib.decompressobj(-15)
             content = decoder.decompress(remaining, MAX_ENTRY + 1)
             if len(content) > MAX_ENTRY or decoder.unconsumed_tail or not decoder.eof:
-                return None
+                return None, 0
             consumed = len(remaining) - len(decoder.unused_data)
             descriptor_at = body_start + consumed
             descriptor = data[descriptor_at:descriptor_at + 16]
@@ -68,23 +73,69 @@ def _read_descriptor(data: bytes, body_start: int, method: int) -> tuple[bytes, 
                 crc, csize, usize = struct.unpack_from("<III", descriptor)
                 end = descriptor_at + 12
             else:
-                return None
+                return None, 0
             if csize == consumed and usize == len(content) and zlib.crc32(content) & 0xFFFFFFFF == crc:
-                return content, end
+                return (content, end), 0
         except zlib.error:
-            return None
-        return None
+            return None, 0
+        return None, 0
     if method == zipfile.ZIP_STORED:
-        stop = min(len(data), body_start + MAX_ENTRY + 16)
-        marker = data.find(b"PK\x07\x08", body_start, stop)
-        while marker >= 0:
-            content = data[body_start:marker]
-            if marker + 16 <= len(data):
-                _sig, crc, csize, usize = struct.unpack_from("<4sIII", data, marker)
-                if csize == usize == len(content) and zlib.crc32(content) & 0xFFFFFFFF == crc:
-                    return content, marker + 16
-            marker = data.find(b"PK\x07\x08", marker + 4, stop)
-    return None
+        # Stored data has no end marker. Search only a fixed, archive-wide
+        # budget and accept a candidate descriptor only when sizes and CRC fit.
+        max_content = min(MAX_ENTRY, max(0, len(data) - body_start - 12), max(0, scan_budget))
+        def candidate(descriptor_at: int, *, signed: bool = False) -> tuple[bytes, int] | None:
+            descriptor_size = 16 if signed else 12
+            content_size = descriptor_at - body_start
+            if content_size < 0 or content_size > max_content or descriptor_at + descriptor_size > len(data):
+                return None
+            if signed:
+                signature, crc, compressed_size, uncompressed_size = struct.unpack_from("<4sIII", data, descriptor_at)
+                if signature != b"PK\x07\x08":
+                    return None
+            else:
+                crc, compressed_size, uncompressed_size = struct.unpack_from("<III", data, descriptor_at)
+            if compressed_size != uncompressed_size or compressed_size != content_size:
+                return None
+            content = data[body_start:descriptor_at]
+            if zlib.crc32(content) & 0xFFFFFFFF != crc:
+                return None
+            return content, descriptor_at + descriptor_size
+
+        # Most truncated archives end at the descriptor or retain the next
+        # local/central header. Test these likely boundaries before byte scan.
+        eof_candidate = candidate(len(data) - 12)
+        if eof_candidate is not None:
+            return eof_candidate, len(data) - 12 - body_start
+
+        search_stop = min(len(data), body_start + max_content + 13)
+        signatures = (
+            (b"PK\x07\x08", 0, True),
+            (b"PK\x03\x04", 12, False),
+            (b"PK\x01\x02", 12, False),
+            (b"PK\x05\x06", 12, False),
+        )
+        candidate_checks = 0
+        for marker_bytes, backtrack, signed in signatures:
+            marker = data.find(marker_bytes, body_start, search_stop)
+            while marker >= 0 and candidate_checks < 64:
+                candidate_checks += 1
+                found = candidate(marker - backtrack, signed=signed)
+                if found is not None:
+                    return found, marker - backtrack - body_start
+                marker = data.find(marker_bytes, marker + 1, search_stop)
+
+        # ZIP permits an unsigned 12-byte descriptor. For stored entries the
+        # descriptor's self-consistent size and CRC is the fallback delimiter.
+        last = min(len(data) - 12, body_start + max_content)
+        for descriptor_at in range(body_start, last + 1):
+            content_size = descriptor_at - body_start
+            crc, compressed_size, uncompressed_size = struct.unpack_from("<III", data, descriptor_at)
+            if compressed_size == uncompressed_size == content_size:
+                content = data[body_start:descriptor_at]
+                if zlib.crc32(content) & 0xFFFFFFFF == crc:
+                    return (content, descriptor_at + 12), content_size
+        return None, max_content
+    return None, 0
 
 
 def _central_recovery(data: bytes, warnings: list[str], known_names: set[str] | None = None) -> list[dict]:
@@ -181,6 +232,62 @@ def _central_recovery(data: bytes, warnings: list[str], known_names: set[str] | 
     return output
 
 
+def _orphan_central_recovery(data: bytes, warnings: list[str], known_names: set[str] | None = None) -> list[dict]:
+    """Recover CRC-verified entries from central records when EOCD is missing."""
+    known_names = set(known_names or ())
+    output = []
+    search_from = 0
+    runs = 0
+    compressed_budget = MAX_ARCHIVE
+    while runs < MAX_ORPHAN_CENTRAL_RUNS:
+        start = data.find(b"PK\x01\x02", search_from)
+        if start < 0:
+            break
+        cursor = start
+        count = 0
+        run_compressed = 0
+        while count < MAX_ENTRIES and cursor + CENTRAL.size <= len(data) and data[cursor:cursor + 4] == b"PK\x01\x02":
+            try:
+                fields = CENTRAL.unpack_from(data, cursor)
+            except struct.error:
+                break
+            (_signature, _made, _needed, _flags, _method, _mtime, _mdate, _crc, compressed_size, _file_size,
+             name_len, extra_len, comment_len, _disk_start, _internal, _external, local_offset) = fields
+            record_end = cursor + CENTRAL.size + name_len + extra_len + comment_len
+            # Central records must be bounded and refer to a local header before
+            # their own record; this rejects most signature-shaped payload bytes.
+            if not name_len or record_end > len(data) or local_offset + LOCAL.size > cursor:
+                break
+            run_compressed += min(compressed_size, MAX_ENTRY)
+            cursor = record_end
+            count += 1
+        if count == 0:
+            search_from = start + 4
+            continue
+        if run_compressed > compressed_budget:
+            warnings.append("Orphan central-directory recovery reached its compressed-data budget")
+            break
+        compressed_budget -= run_compressed
+        runs += 1
+        # Add a synthetic EOCD only in memory so the existing bounded central
+        # parser can validate this contiguous record run and each entry's CRC.
+        synthetic_eocd = EOCD.pack(b"PK\x05\x06", 0, 0, count, count, cursor - start, start, 0)
+        synthetic = data[:cursor] + synthetic_eocd
+        recovered = _central_recovery(synthetic, warnings, known_names)
+        for item in recovered:
+            name = item["evidence"]["entry_name"]
+            if name in known_names:
+                continue
+            item["evidence"]["recovery_source"] = "orphan central-directory record; EOCD unavailable"
+            item["note"] = "Entry content passed central-directory size and CRC checks; the missing EOCD and archive structure were not reconstructed."
+            output.append(item)
+            known_names.add(name)
+        search_from = cursor
+    if runs >= MAX_ORPHAN_CENTRAL_RUNS and data.find(b"PK\x01\x02", search_from) >= 0:
+        warnings.append("Orphan central-directory recovery stopped at its run limit")
+    return output
+
+
 def external_validate(path: Path, *, timeout: float = 5.0) -> dict:
     """Use the Windows tar/libarchive reader to independently list ZIP members."""
     executable = shutil.which("tar")
@@ -225,6 +332,7 @@ def _local_recovery(data: bytes, warnings: list[str]) -> list[dict]:
     offset = 0
     index = 0
     total_out = 0
+    descriptor_scan_budget = MAX_STORED_DESCRIPTOR_SCAN
     while offset + LOCAL.size <= len(data) and len(artifacts) < MAX_ENTRIES:
         if struct.unpack_from("<I", data, offset)[0] != LOCAL_SIGNATURE:
             found = data.find(b"PK\x03\x04", offset + 1)
@@ -256,7 +364,8 @@ def _local_recovery(data: bytes, warnings: list[str]) -> list[dict]:
             offset = data_end
             continue
         if flags & 0x0008:
-            descriptor = _read_descriptor(data, body_start, method)
+            descriptor, scanned = _read_descriptor(data, body_start, method, scan_budget=descriptor_scan_budget)
+            descriptor_scan_budget = max(0, descriptor_scan_budget - scanned)
             if descriptor is None:
                 warnings.append(f"Entry at local-header offset {offset} has an unreadable data descriptor")
                 following = data.find(b"PK\x03\x04", body_start + 1)
@@ -370,6 +479,8 @@ def recover(path: Path) -> dict:
         evidence["warnings"].append(f"Central directory unavailable: {type(exc).__name__}; attempting bounded local-header recovery")
 
     central_items = _central_recovery(data, evidence["warnings"])
+    if not central_items:
+        central_items = _orphan_central_recovery(data, evidence["warnings"])
     local_items = _local_recovery(data, evidence["warnings"])
     recovered_names = {item["evidence"]["entry_name"] for item in central_items}
     central_items.extend(item for item in local_items if item["evidence"]["entry_name"] not in recovered_names)

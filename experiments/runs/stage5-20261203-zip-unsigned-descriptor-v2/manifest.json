@@ -1,0 +1,17 @@
+{
+  "run_id": "stage5-20261203-zip-unsigned-descriptor-v2",
+  "generated_utc": "2026-12-03T17:36:11.065171+00:00",
+  "method": "synthetic stored ZIP; complete reference retained; damaged copy omits central directory and EOCD",
+  "baseline": "v4 stored-descriptor implementation emulated by its signed PK\\x07\\x08 marker search",
+  "v5": "current bounded unsigned-descriptor implementation with size and CRC-32 verification",
+  "sizes_bytes": [
+    0,
+    64,
+    4096,
+    65536,
+    1048576
+  ],
+  "repetitions_per_size": 3,
+  "archive_limit_bytes": 67108864,
+  "stored_descriptor_scan_limit_bytes": 8388608
+}

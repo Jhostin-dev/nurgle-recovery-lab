@@ -148,6 +148,8 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-id", default="stage4-20261203-v1")
     parser.add_argument("--trials", type=int, default=3)
+    parser.add_argument("--seed-run-id", default=None, help="Reuse another run id for deterministic paired trials")
+    parser.add_argument("--reuse-new-references-from", default=None, help="Reuse generated reference bytes from a prior run")
     args = parser.parse_args()
     if args.trials < 1 or args.trials > 10 or not args.run_id.replace("-", "").replace("_", "").isalnum():
         parser.error("run-id must be simple and trials must be from 1 to 10")
@@ -165,6 +167,14 @@ def main() -> None:
         "stage4-pdf-flate.pdf": _flate_pdf("Stage four flate stream retains searchable synthetic text."),
         "stage4-zip-descriptor.zip": _descriptor_zip(),
     }
+    if args.reuse_new_references_from:
+        paired_refs = ROOT / "experiments" / "runs" / args.reuse_new_references_from / "references"
+        if not paired_refs.is_dir():
+            parser.error("reuse-new-references-from must name a run with a references directory")
+        for name in new_payloads:
+            prior_reference = paired_refs / name
+            if prior_reference.is_file():
+                new_payloads[name] = prior_reference.read_bytes()
     for name, payload in new_payloads.items():
         (refs_out / name).write_bytes(payload)
     existing = sorted(path for path in STAGE2_REFS.iterdir() if path.suffix.lower() in {".txt", ".csv", ".json", ".png", ".pdf", ".zip"})
@@ -179,7 +189,7 @@ def main() -> None:
         is_old = ref.parent == STAGE2_REFS
         for profile, density, mode in PROFILES:
             for trial in range(1, args.trials + 1):
-                seed_run = "stage3-20261203-v3" if is_old else args.run_id
+                seed_run = "stage3-20261203-v3" if is_old else (args.seed_run_id or args.run_id)
                 seed = int.from_bytes(hashlib.sha256(f"{seed_run}|{ref.name}|{profile}|{trial}".encode()).digest()[:8], "big")
                 model = simulate_overwrite(original, density, mode, seed)
                 case_id = f"{ref.stem}-{ref.suffix.lstrip('.')}--{profile}--t{trial}"
@@ -329,8 +339,11 @@ def main() -> None:
         writer.writeheader()
         writer.writerows(diag_rows)
     manifest = {"run_id": args.run_id, "generated_utc": datetime.now(timezone.utc).isoformat(), "trial_count": len(rows),
-                "same_seed_policy": "Existing references use the v3 seed derivation; new fixtures use this run id.",
-                "reference_source": str(STAGE2_REFS), "new_reference_sha256": {name: hashlib.sha256(data).hexdigest() for name, data in new_payloads.items()},
+                "same_seed_policy": "Existing references use the v3 seed derivation; new fixtures use new_fixture_seed_run_id.",
+                "new_fixture_seed_run_id": args.seed_run_id or args.run_id,
+                "reused_new_references_from": args.reuse_new_references_from,
+                "reference_source": "experiments/runs/stage2-seed20261203-v3/references",
+                "new_reference_sha256": {name: hashlib.sha256(data).hexdigest() for name, data in new_payloads.items()},
                 "external_validators": {"pdf": "Poppler pdfinfo when installed", "zip": "Windows tar/libarchive when installed", "png": "no independent PNG validator found"}}
     (run_root / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(f"Stage 4 synthetic matrix complete: {len(rows)} trials; report directory: {run_root}")
@@ -338,3 +351,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
