@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import csv_file, json_file, pdf_file, png_file, text_file, zip_file
+from . import csv_file, json_file, pdf_file, png_file, png_single_idat, text_file, zip_file
 
 
 @dataclass(frozen=True)
@@ -91,6 +91,7 @@ register_strategy(Strategy("csv-rows", (".csv",), _legacy(".csv", csv_file.recov
 register_strategy(Strategy("json-values", (".json",), _legacy(".json", json_file.recover, "values")))
 register_strategy(Strategy("json-object-pairs", (".json",), _legacy(".json", json_file.recover_object_pairs, "object-pairs")))
 register_strategy(Strategy("png-chunks-and-pixels", (".png",), lambda p: _format_artifacts(png_file, p)))
+register_strategy(Strategy("png-single-idat", (".png",), lambda p: _format_artifacts(png_single_idat, p)))
 register_strategy(Strategy("pdf-objects-and-text", (".pdf",), lambda p: _format_artifacts(pdf_file, p)))
 register_strategy(Strategy("zip-entries", (".zip",), lambda p: _format_artifacts(zip_file, p)))
 

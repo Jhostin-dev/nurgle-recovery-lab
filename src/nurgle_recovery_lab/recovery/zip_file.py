@@ -327,7 +327,7 @@ def _preflight_directory(data: bytes) -> tuple[int | None, str | None]:
     return total_count, None
 
 
-def _local_recovery(data: bytes, warnings: list[str]) -> list[dict]:
+def _local_recovery(data: bytes, warnings: list[str], *, stored_only: bool = False) -> list[dict]:
     artifacts = []
     offset = 0
     index = 0
@@ -349,6 +349,7 @@ def _local_recovery(data: bytes, warnings: list[str]) -> list[dict]:
         data_end = body_start + compressed_size
         safe_header = (
             signature == LOCAL_SIGNATURE and name_len > 0 and name_end <= len(data) and body_start <= len(data)
+            and (not stored_only or (method == zipfile.ZIP_STORED and not flags & 8))
             and not flags & 0x0001 and method in SUPPORTED_METHODS
             and (bool(flags & 0x0008) or (compressed_size <= MAX_ENTRY and uncompressed_size <= MAX_ENTRY and data_end <= len(data)))
         )
@@ -416,8 +417,13 @@ def recover(path: Path) -> dict:
     try:
         with zipfile.ZipFile(path, "r") as archive:
             infos = archive.infolist()
-            if len(infos) > MAX_ENTRIES or (declared_count is not None and len(infos) != declared_count):
+            if len(infos) > MAX_ENTRIES:
                 return {"artifacts": [], "evidence": evidence, "note": "ZIP exceeds the 5,000-entry limit."}
+            if declared_count is not None and len(infos) != declared_count:
+                evidence["warnings"].append("Central directory entry count mismatch")
+                items = _local_recovery(data, evidence["warnings"], stored_only=True)
+                return {"artifacts": items, "evidence": evidence,
+                        "note": "Directory incomplete. Scanned bounded local headers for stored entries with matching size and CRC."}
             for index, info in enumerate(infos, 1):
                 evidence["entries"].append({"name": info.filename, "compressed_size": info.compress_size, "size": info.file_size, "crc32": f"{info.CRC:08x}"})
                 if info.is_dir():
