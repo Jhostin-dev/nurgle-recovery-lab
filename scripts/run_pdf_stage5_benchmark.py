@@ -61,7 +61,7 @@ def run(run_id: str = DEFAULT_RUN_ID) -> Path:
     for size in PAYLOAD_SIZES:
         for repetition in range(1, REPETITIONS + 1):
             rng = random.Random(SEED + size * 101 + repetition)
-            payload = "".join(rng.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ") for _ in range(size)).strip()
+            payload = "".join(rng.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789") for _ in range(size))
             reference, content = _pdf_with_text(payload)
             operator = content.rfind(b" ET\n")
             if operator < 0:
