@@ -36,11 +36,22 @@ class WholeCopyRanking(unittest.TestCase):
         self.assertEqual(selected["extension"], suffix)
         self.assertTrue(selected["preferred_whole_input_copy"])
         self.assertEqual(selected["sha256"], clean["input_sha256"])
+        confidence = selected["forensic_confidence"]
+        self.assertEqual(confidence["scope"], "whole_input_copy")
+        self.assertEqual(confidence["integrity_evidence"], {
+            ".pdf": "classic_xref_and_stream_checks", ".zip": "zip_member_size_and_crc_checks",
+        }[suffix])
+        self.assertIsNone(confidence["reference_match"])
         self.assertTrue(any(c["extension"] == ".txt" for c in clean["candidates"]))
         damaged = self.recover("sample" + suffix, original, damage)
         self.assertTrue(any(c["extension"] == ".txt" for c in damaged["candidates"]))
         self.assertFalse(any(c["preferred_whole_input_copy"] for c in damaged["candidates"]))
         self.assertFalse(next(c for c in damaged["candidates"] if c["selected_best"])["input_unchanged_copy"])
+        extracted = next(c for c in damaged["candidates"] if c["extension"] == ".txt")
+        confidence = extracted["forensic_confidence"]
+        self.assertEqual(confidence["scope"], "partial_or_derived")
+        self.assertTrue(confidence["readable"])
+        self.assertIsNone(confidence["reference_match"])
 
     def test_pdf_requires_sound_xref_and_keeps_text(self):
         original = pdf_file._build_pdf(["Synthetic field notes for the lab"])
@@ -87,6 +98,7 @@ class CsvNulValidation(unittest.TestCase):
             report = registry.recover_candidates(source, root / "out", sandbox_root=root)
             self.assertEqual(report["candidates"], [])
             self.assertIsNone(report["best_candidate"])
+            self.assertEqual(report["recovery_outcome"], "abstained")
             self.assertEqual(source.read_bytes(), raw)
 
     def test_preserves_normal_fields_and_salvages_rows_without_nul(self):

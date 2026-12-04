@@ -235,6 +235,34 @@ def _detect_suffix(data: bytes, fallback: str) -> str:
     return fallback.lower()
 
 
+def _confidence(strategy, evidence, ranges, *, unchanged, preferred_copy, valid, readable):
+    """Separate candidate scope, structural checks and source provenance."""
+    if unchanged:
+        scope = "whole_input_copy"
+    elif (evidence.get("artifact_scope") == "partial-image" or evidence.get("crc_backed_rows")
+          or evidence.get("entry_name") is not None or strategy in ("csv-rows", "pdf-objects-and-text")):
+        scope = "partial_or_derived"
+    else:
+        scope = "candidate"
+    if preferred_copy:
+        integrity = ("classic_xref_and_stream_checks" if evidence.get("classic_xref_copy_checks_passed")
+                     else "zip_member_size_and_crc_checks")
+    elif evidence.get("crc_backed_rows") or evidence.get("crc32_valid") or evidence.get("all_entry_crcs_valid"):
+        integrity = "checksum_evidence"
+    elif evidence.get("zlib_stream_verified"):
+        integrity = "zlib_checksum_evidence"
+    else:
+        integrity = "not_established"
+    return {
+        "scope": scope,
+        "integrity_evidence": integrity,
+        "has_source_ranges": bool(ranges),
+        "structurally_valid": valid,
+        "readable": readable,
+        "reference_match": None,
+    }
+
+
 def recover_candidates(input_path: str | Path, output_dir: str | Path, *, sandbox_root: str | Path | None = None) -> dict:
     """Run format strategies independently, preserve each output and rank candidates.
 
@@ -310,6 +338,10 @@ def recover_candidates(input_path: str | Path, output_dir: str | Path, *, sandbo
                 "container_integrity_verified": container_verified,
                 "classification": classification, "input_unchanged_copy": unchanged,
                 "preferred_whole_input_copy": preferred_copy,
+                "forensic_confidence": _confidence(
+                    strategy.name, evidence, artifact.source_ranges, unchanged=unchanged,
+                    preferred_copy=preferred_copy, valid=format_valid, readable=readable,
+                ),
                 "note": artifact.note, "evidence": evidence,
             })
 
@@ -357,6 +389,9 @@ def recover_candidates(input_path: str | Path, output_dir: str | Path, *, sandbo
         "candidate_count": len(candidates), "best_candidate": best["candidate_path"] if best else None,
         "best_candidate_selection": "eligible whole PDF/ZIP copy, validity, readable content, verified container evidence, CRC-backed rows, comparable-coverage structure, content size, preserved source bytes, then native suffix",
         "full_recovery_verified": False,
+        "recovery_outcome": ("abstained" if not candidates else
+                             "readable_candidate" if any(c["readable_content"] for c in candidates)
+                             else "no_readable_candidate"),
         "candidates": candidates,
     }
     with report_path.open("x", encoding="utf-8") as stream:
