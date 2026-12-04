@@ -91,8 +91,7 @@ def _format_artifacts(module, path: Path) -> list[RecoveryArtifact]:
     return artifacts
 
 
-def _stored_suffix_artifacts(path: Path, data: bytes) -> list[RecoveryArtifact]:
-    result = png_stored_suffix.recover(data)
+def _png_suffix_artifacts(path: Path, data: bytes, result: dict, kind: str) -> list[RecoveryArtifact]:
     if "png" not in result:
         return []
     width, height = struct.unpack_from(">II", data, 16)
@@ -117,14 +116,24 @@ def _stored_suffix_artifacts(path: Path, data: bytes) -> list[RecoveryArtifact]:
         "full_pixel_content": False,
         "pixel_data_verification": result["evidence"],
     }
+    if "final_block" in result:
+        evidence["final_block"] = result["final_block"]
     return [RecoveryArtifact(
-        filename=path.stem[:120] + "-stored-suffix.png", extension=".png",
+        filename=f"{path.stem[:120]}-{kind}-suffix.png", extension=".png",
         data=result["png"], content_units=(f"{width}x{stop - start}",),
         source_ranges=ranges, source_bytes_verified=sum(b - a for a, b in ranges),
         evidence=evidence,
-        note="Partial PNG from stored blocks after a gap. Source IDAT checksums support the "
+        note=f"Partial PNG from {kind} blocks after a gap. Source IDAT checksums support the "
              "exported ranges. Source Adler-32 and original pixel identity are unverified.",
     )]
+
+
+def _stored_suffix_artifacts(path: Path, data: bytes) -> list[RecoveryArtifact]:
+    return _png_suffix_artifacts(path, data, png_stored_suffix.recover(data), "stored")
+
+
+def _huffman_suffix_artifacts(path: Path, data: bytes) -> list[RecoveryArtifact]:
+    return _png_suffix_artifacts(path, data, png_stored_suffix.recover_huffman(data), "huffman")
 
 
 register_strategy(Strategy("txt-fragments", (".txt",), _legacy(".txt", text_file.recover, "fragments")))
@@ -135,6 +144,7 @@ register_strategy(Strategy("png-chunks-and-pixels", (".png",), lambda p: _format
 register_strategy(Strategy("png-single-idat", (".png",), lambda p: _format_artifacts(png_single_idat, p)))
 register_strategy(Strategy("png-crc-prefix", (".png",), lambda p: _format_artifacts(png_crc_prefix, p)))
 register_strategy(Strategy("png-stored-suffix", (".png",), recover_snapshot=_stored_suffix_artifacts))
+register_strategy(Strategy("png-huffman-suffix", (".png",), recover_snapshot=_huffman_suffix_artifacts))
 register_strategy(Strategy("pdf-objects-and-text", (".pdf",), lambda p: _format_artifacts(pdf_file, p)))
 register_strategy(Strategy("zip-entries", (".zip",), lambda p: _format_artifacts(zip_file, p)))
 
