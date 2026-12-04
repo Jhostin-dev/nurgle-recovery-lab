@@ -10,6 +10,8 @@ from pathlib import Path
 
 
 def _parse_row(line: str) -> list[str] | None:
+    if "\x00" in line:
+        return None
     try:
         rows = list(csv.reader([line], strict=True))
         return rows[0] if len(rows) == 1 else None
@@ -21,6 +23,8 @@ def recover(path: Path) -> dict:
     data = path.read_bytes()
     try:
         text = data.decode("utf-8")
+        if "\x00" in text:
+            raise csv.Error("NUL in CSV input")
         lines = list(csv.reader(io.StringIO(text, newline=""), strict=True))
         widths = {len(row) for row in lines if row}
         if len(widths) <= 1:

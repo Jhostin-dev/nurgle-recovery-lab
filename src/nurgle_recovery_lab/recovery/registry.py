@@ -208,6 +208,8 @@ def _validate_output(extension: str, data: bytes, structure_hint: bool | None) -
         except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
             return False, False, 0.0, 0
     if extension == ".csv":
+        if b"\0" in data:
+            return False, False, 0.0, 0
         try:
             rows = [row for row in csv.reader(io.StringIO(data.decode("utf-8"), newline=""), strict=True) if row]
             valid = bool(rows) and len({len(row) for row in rows}) == 1
@@ -231,6 +233,34 @@ def _detect_suffix(data: bytes, fallback: str) -> str:
     if data.startswith(b"PK\x03\x04") or data.startswith(b"PK\x05\x06"):
         return ".zip"
     return fallback.lower()
+
+
+def _confidence(strategy, evidence, ranges, *, unchanged, preferred_copy, valid, readable):
+    """Separate candidate scope, structural checks and source provenance."""
+    if unchanged:
+        scope = "whole_input_copy"
+    elif (evidence.get("artifact_scope") == "partial-image" or evidence.get("crc_backed_rows")
+          or evidence.get("entry_name") is not None or strategy in ("csv-rows", "pdf-objects-and-text")):
+        scope = "partial_or_derived"
+    else:
+        scope = "candidate"
+    if preferred_copy:
+        integrity = ("classic_xref_and_stream_checks" if evidence.get("classic_xref_copy_checks_passed")
+                     else "zip_member_size_and_crc_checks")
+    elif evidence.get("crc_backed_rows") or evidence.get("crc32_valid") or evidence.get("all_entry_crcs_valid"):
+        integrity = "checksum_evidence"
+    elif evidence.get("zlib_stream_verified"):
+        integrity = "zlib_checksum_evidence"
+    else:
+        integrity = "not_established"
+    return {
+        "scope": scope,
+        "integrity_evidence": integrity,
+        "has_source_ranges": bool(ranges),
+        "structurally_valid": valid,
+        "readable": readable,
+        "reference_match": None,
+    }
 
 
 def recover_candidates(input_path: str | Path, output_dir: str | Path, *, sandbox_root: str | Path | None = None) -> dict:
@@ -287,6 +317,11 @@ def recover_candidates(input_path: str | Path, output_dir: str | Path, *, sandbo
             evidence = artifact.evidence
             container_verified = any(bool(evidence.get(key)) for key in ("crc32_valid", "all_entry_crcs_valid", "zlib_stream_verified", "full_pixel_content"))
             unchanged = artifact.extension == source.suffix.lower() and hashlib.sha256(artifact.data).hexdigest() == input_hash
+            preferred_copy = unchanged and format_valid is True and (
+                (artifact.extension == ".pdf" and evidence.get("classic_xref_copy_checks_passed") is True)
+                or (artifact.extension == ".zip" and evidence.get("all_entry_crcs_valid") is True
+                    and evidence.get("portable_member_paths") is True)
+            )
             classification = "RECUPERACIÓN FUNCIONAL" if format_valid is True and readable else "RECUPERACIÓN PARCIAL" if artifact.data and (readable or container_verified) else "NO RECUPERABLE"
             if unchanged and format_valid is True:
                 classification = "ENTRADA VÁLIDA; COPIA SIN CAMBIOS"
@@ -302,6 +337,11 @@ def recover_candidates(input_path: str | Path, output_dir: str | Path, *, sandbo
                 "structured_content_preserved": artifact.structured_content_preserved,
                 "container_integrity_verified": container_verified,
                 "classification": classification, "input_unchanged_copy": unchanged,
+                "preferred_whole_input_copy": preferred_copy,
+                "forensic_confidence": _confidence(
+                    strategy.name, evidence, artifact.source_ranges, unchanged=unchanged,
+                    preferred_copy=preferred_copy, valid=format_valid, readable=readable,
+                ),
                 "note": artifact.note, "evidence": evidence,
             })
 
@@ -331,6 +371,7 @@ def recover_candidates(input_path: str | Path, output_dir: str | Path, *, sandbo
             or (max_bytes > 0 and candidate["source_bytes_verified"] * 10 >= max_bytes * 8)
         )
         return (
+            candidate["preferred_whole_input_copy"],
             *tier_key,
             bool(candidate["evidence"].get("crc_backed_rows")),
             keeps_comparable_content,
@@ -346,8 +387,11 @@ def recover_candidates(input_path: str | Path, output_dir: str | Path, *, sandbo
         "input_path": str(source), "input_size_bytes": len(source_bytes), "input_sha256": input_hash,
         "detected_format": suffix.lstrip("."), "strategies_run": strategy_names,
         "candidate_count": len(candidates), "best_candidate": best["candidate_path"] if best else None,
-        "best_candidate_selection": "validity, readable content, verified container evidence, comparable-coverage structure, content size, preserved source bytes, then native suffix",
+        "best_candidate_selection": "eligible whole PDF/ZIP copy, validity, readable content, verified container evidence, CRC-backed rows, comparable-coverage structure, content size, preserved source bytes, then native suffix",
         "full_recovery_verified": False,
+        "recovery_outcome": ("abstained" if not candidates else
+                             "readable_candidate" if any(c["readable_content"] for c in candidates)
+                             else "no_readable_candidate"),
         "candidates": candidates,
     }
     with report_path.open("x", encoding="utf-8") as stream:
