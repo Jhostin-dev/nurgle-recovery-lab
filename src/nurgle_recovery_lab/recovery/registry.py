@@ -7,12 +7,14 @@ import hashlib
 import io
 import json
 import re
+import struct
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
 from . import csv_file, json_file, pdf_file, png_crc_prefix, png_file, png_single_idat, text_file, zip_file
+from . import png_stored_suffix
 
 
 @dataclass(frozen=True)
@@ -34,7 +36,8 @@ class RecoveryArtifact:
 class Strategy:
     name: str
     extensions: tuple[str, ...]
-    recover: Callable[[Path], list[RecoveryArtifact]]
+    recover: Callable[[Path], list[RecoveryArtifact]] | None = None
+    recover_snapshot: Callable[[Path, bytes], list[RecoveryArtifact]] | None = None
 
 
 _STRATEGIES: dict[str, Strategy] = {}
@@ -49,7 +52,9 @@ def register_strategy(strategy: Strategy) -> None:
         raise ValueError(f"strategy name is empty or already registered: {name!r}")
     if not extensions or any(not ext.startswith(".") or "/" in ext or "\\" in ext for ext in extensions):
         raise ValueError("strategy extensions must be simple suffixes such as .txt")
-    strategy = Strategy(name=name, extensions=extensions, recover=strategy.recover)
+    if (strategy.recover is None) == (strategy.recover_snapshot is None):
+        raise ValueError("strategy must specify exactly one recovery callback")
+    strategy = Strategy(name, extensions, strategy.recover, strategy.recover_snapshot)
     _STRATEGIES[name] = strategy
     for ext in extensions:
         _BY_EXTENSION.setdefault(ext, []).append(name)
@@ -86,6 +91,42 @@ def _format_artifacts(module, path: Path) -> list[RecoveryArtifact]:
     return artifacts
 
 
+def _stored_suffix_artifacts(path: Path, data: bytes) -> list[RecoveryArtifact]:
+    result = png_stored_suffix.recover(data)
+    if "png" not in result:
+        return []
+    width, height = struct.unpack_from(">II", data, 16)
+    start, stop = result["rows"]
+    ranges = tuple(tuple(span) for span in result["file_ranges"])
+    evidence = {
+        "artifact_scope": "partial-image",
+        "source_dimensions": [width, height],
+        "crop_dimensions": [width, stop - start],
+        "source_row_range": [start, stop],
+        "vertical_offset": start,
+        "crc_backed_rows": stop - start,
+        "pixel_count": width * (stop - start),
+        "source_crc_intervals": [
+            {"range": list(span), "idat_crc32_matches": True} for span in ranges
+        ],
+        "source_decoded_range": result["decoded_range"],
+        "header_ranges_in_zlib": result["header_ranges_in_zlib"],
+        "filters": result["filters"],
+        "filter_dependency": result["filter_dependency"],
+        "source_adler32_verified": result["source_adler32_verified"],
+        "full_pixel_content": False,
+        "pixel_data_verification": result["evidence"],
+    }
+    return [RecoveryArtifact(
+        filename=path.stem[:120] + "-stored-suffix.png", extension=".png",
+        data=result["png"], content_units=(f"{width}x{stop - start}",),
+        source_ranges=ranges, source_bytes_verified=sum(b - a for a, b in ranges),
+        evidence=evidence,
+        note="Partial PNG from stored blocks after a gap. Source IDAT checksums support the "
+             "exported ranges. Source Adler-32 and original pixel identity are unverified.",
+    )]
+
+
 register_strategy(Strategy("txt-fragments", (".txt",), _legacy(".txt", text_file.recover, "fragments")))
 register_strategy(Strategy("csv-rows", (".csv",), _legacy(".csv", csv_file.recover, "rows")))
 register_strategy(Strategy("json-values", (".json",), _legacy(".json", json_file.recover, "values")))
@@ -93,6 +134,7 @@ register_strategy(Strategy("json-object-pairs", (".json",), _legacy(".json", jso
 register_strategy(Strategy("png-chunks-and-pixels", (".png",), lambda p: _format_artifacts(png_file, p)))
 register_strategy(Strategy("png-single-idat", (".png",), lambda p: _format_artifacts(png_single_idat, p)))
 register_strategy(Strategy("png-crc-prefix", (".png",), lambda p: _format_artifacts(png_crc_prefix, p)))
+register_strategy(Strategy("png-stored-suffix", (".png",), recover_snapshot=_stored_suffix_artifacts))
 register_strategy(Strategy("pdf-objects-and-text", (".pdf",), lambda p: _format_artifacts(pdf_file, p)))
 register_strategy(Strategy("zip-entries", (".zip",), lambda p: _format_artifacts(zip_file, p)))
 
@@ -214,7 +256,11 @@ def recover_candidates(input_path: str | Path, output_dir: str | Path, *, sandbo
         strategy = _STRATEGIES[strategy_name]
         strategy_dir = out_root / "candidates" / strategy.name
         strategy_dir.mkdir(parents=True, exist_ok=True)
-        artifacts = strategy.recover(source)
+        if strategy.recover_snapshot is not None:
+            artifacts = strategy.recover_snapshot(source, source_bytes)
+        else:
+            assert strategy.recover is not None
+            artifacts = strategy.recover(source)
         for index, artifact in enumerate(artifacts, 1):
             name = Path(artifact.filename).name
             name = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip(" .")[:160]
@@ -234,6 +280,8 @@ def recover_candidates(input_path: str | Path, output_dir: str | Path, *, sandbo
             classification = "RECUPERACIÓN FUNCIONAL" if format_valid is True and readable else "RECUPERACIÓN PARCIAL" if artifact.data and (readable or container_verified) else "NO RECUPERABLE"
             if unchanged and format_valid is True:
                 classification = "ENTRADA VÁLIDA; COPIA SIN CAMBIOS"
+            if evidence.get("artifact_scope") == "partial-image" and format_valid is True and readable:
+                classification = "RECUPERACIÓN PARCIAL"
             candidates.append({
                 "strategy": strategy.name, "candidate_path": str(target), "extension": artifact.extension,
                 "sha256": hashlib.sha256(artifact.data).hexdigest(), "size_bytes": len(artifact.data),
