@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -48,6 +49,25 @@ def recover(path: Path) -> dict:
             pass
 
     if not accepted:
+        # In the unquoted dialect a comma terminates a field unambiguously.
+        # Keep a rectangular projection of leading fields in source order.
+        if len(data) <= 1024 * 1024 and b'"' not in data:
+            prefixes = []
+            pattern = rb"(?m)^(?:[A-Za-z0-9 ._-]{1,128},){2,64}"
+            for match in re.finditer(pattern, data):
+                prefix = match[0][:-1]
+                prefixes.append((match.start(), prefix.split(b",")))
+                if len(prefixes) == 2048:
+                    break
+            if prefixes:
+                width = min(len(fields) for _, fields in prefixes)
+                rows = [b",".join(fields[:width]) for _, fields in prefixes]
+                return {
+                    "data": b"\n".join(rows),
+                    "source_ranges": [[start, start + len(row)] for (start, _), row in zip(prefixes, rows)],
+                    "content_units": [row.decode("ascii").split(",") for row in rows],
+                    "note": "Partial CSV: copied leading comma-terminated fields. Remaining columns omitted. Row separators reconstructed; original field values unverified.",
+                }
         return {"data": b"", "source_ranges": [], "content_units": [], "note": "No complete, parseable CSV row found."}
     counts = Counter(len(row) for _, _, row in accepted)
     expected_width = counts.most_common(1)[0][0]

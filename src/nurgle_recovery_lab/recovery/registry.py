@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import csv_file, json_file, pdf_file, png_file, text_file, zip_file
+from . import csv_file, json_file, pdf_file, png_crc_prefix, png_file, png_single_idat, text_file, zip_file
 
 
 @dataclass(frozen=True)
@@ -91,6 +91,8 @@ register_strategy(Strategy("csv-rows", (".csv",), _legacy(".csv", csv_file.recov
 register_strategy(Strategy("json-values", (".json",), _legacy(".json", json_file.recover, "values")))
 register_strategy(Strategy("json-object-pairs", (".json",), _legacy(".json", json_file.recover_object_pairs, "object-pairs")))
 register_strategy(Strategy("png-chunks-and-pixels", (".png",), lambda p: _format_artifacts(png_file, p)))
+register_strategy(Strategy("png-single-idat", (".png",), lambda p: _format_artifacts(png_single_idat, p)))
+register_strategy(Strategy("png-crc-prefix", (".png",), lambda p: _format_artifacts(png_crc_prefix, p)))
 register_strategy(Strategy("pdf-objects-and-text", (".pdf",), lambda p: _format_artifacts(pdf_file, p)))
 register_strategy(Strategy("zip-entries", (".zip",), lambda p: _format_artifacts(zip_file, p)))
 
@@ -245,12 +247,35 @@ def recover_candidates(input_path: str | Path, output_dir: str | Path, *, sandbo
                 "note": artifact.note, "evidence": evidence,
             })
 
-    def rank(candidate: dict) -> tuple:
+    def _tier(candidate: dict) -> tuple:
         return (
             candidate["format_open_success"] is True,
             candidate["readable_content"],
             candidate["container_integrity_verified"],
-            candidate["structured_content_preserved"],
+        )
+
+    tier_peaks: dict[tuple, tuple[int, int]] = {}
+    for candidate in candidates:
+        tier_key = _tier(candidate)
+        prev_units, prev_bytes = tier_peaks.get(tier_key, (0, 0))
+        tier_peaks[tier_key] = (
+            max(prev_units, candidate["content_size"]),
+            max(prev_bytes, candidate["source_bytes_verified"]),
+        )
+
+    def rank(candidate: dict) -> tuple:
+        tier_key = _tier(candidate)
+        max_units, max_bytes = tier_peaks[tier_key]
+        # Prefer structure preservation only when it retains >= 80% of the tier's
+        # recoverable units or verified source bytes.
+        keeps_comparable_content = candidate["structured_content_preserved"] and (
+            (max_units > 0 and candidate["content_size"] * 10 >= max_units * 8)
+            or (max_bytes > 0 and candidate["source_bytes_verified"] * 10 >= max_bytes * 8)
+        )
+        return (
+            *tier_key,
+            bool(candidate["evidence"].get("crc_backed_rows")),
+            keeps_comparable_content,
             candidate["content_size"],
             candidate["source_bytes_verified"],
             candidate["extension"] == source.suffix.lower(),
@@ -263,7 +288,7 @@ def recover_candidates(input_path: str | Path, output_dir: str | Path, *, sandbo
         "input_path": str(source), "input_size_bytes": len(source_bytes), "input_sha256": input_hash,
         "detected_format": suffix.lstrip("."), "strategies_run": strategy_names,
         "candidate_count": len(candidates), "best_candidate": best["candidate_path"] if best else None,
-        "best_candidate_selection": "validity, readable content, verified container evidence, content size, preserved source bytes, then native suffix",
+        "best_candidate_selection": "validity, readable content, verified container evidence, comparable-coverage structure, content size, preserved source bytes, then native suffix",
         "full_recovery_verified": False,
         "candidates": candidates,
     }

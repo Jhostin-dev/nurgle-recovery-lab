@@ -327,12 +327,14 @@ def _preflight_directory(data: bytes) -> tuple[int | None, str | None]:
     return total_count, None
 
 
-def _local_recovery(data: bytes, warnings: list[str]) -> list[dict]:
+def _local_recovery(data: bytes, warnings: list[str], *, stored_only: bool = False) -> list[dict]:
     artifacts = []
     offset = 0
     index = 0
     total_out = 0
     descriptor_scan_budget = MAX_STORED_DESCRIPTOR_SCAN
+    payload_budget = MAX_ARCHIVE
+    header_attempts = 0
     while offset + LOCAL.size <= len(data) and len(artifacts) < MAX_ENTRIES:
         if struct.unpack_from("<I", data, offset)[0] != LOCAL_SIGNATURE:
             found = data.find(b"PK\x03\x04", offset + 1)
@@ -345,10 +347,15 @@ def _local_recovery(data: bytes, warnings: list[str]) -> list[dict]:
         except struct.error:
             break
         start = offset + LOCAL.size
+        header_attempts += 1
+        if header_attempts > MAX_ENTRIES:
+            warnings.append("Local-header scan reached its attempt limit")
+            break
         name_end, body_start = start + name_len, start + name_len + extra_len
         data_end = body_start + compressed_size
         safe_header = (
             signature == LOCAL_SIGNATURE and name_len > 0 and name_end <= len(data) and body_start <= len(data)
+            and (not stored_only or (method == zipfile.ZIP_STORED and not flags & 8))
             and not flags & 0x0001 and method in SUPPORTED_METHODS
             and (bool(flags & 0x0008) or (compressed_size <= MAX_ENTRY and uncompressed_size <= MAX_ENTRY and data_end <= len(data)))
         )
@@ -376,8 +383,15 @@ def _local_recovery(data: bytes, warnings: list[str]) -> list[dict]:
             content, data_end = descriptor
             crc_ok = True  # Descriptor size and CRC were checked inside _read_descriptor.
         else:
+            if compressed_size > payload_budget:
+                warnings.append("Local-header scan reached its payload budget")
+                break
+            payload_budget -= compressed_size
+            if uncompressed_size > 1000 * max(compressed_size, 1):
+                offset += 4
+                continue
             compressed = data[body_start:data_end]
-            content = compressed if method == zipfile.ZIP_STORED else _inflate_raw(compressed, MAX_ENTRY)
+            content = compressed if method == zipfile.ZIP_STORED else _inflate_raw(compressed, uncompressed_size)
             crc_ok = content is not None and len(content) == uncompressed_size and zlib.crc32(content) & 0xFFFFFFFF == crc
         if crc_ok:
             index += 1
@@ -395,7 +409,7 @@ def _local_recovery(data: bytes, warnings: list[str]) -> list[dict]:
             offset = data_end
         else:
             warnings.append(f"Entry at local-header offset {offset} failed size/decompression/CRC verification")
-            offset = data_end if data_end > offset else offset + 4
+            offset += 4
     return artifacts
 
 
@@ -416,8 +430,13 @@ def recover(path: Path) -> dict:
     try:
         with zipfile.ZipFile(path, "r") as archive:
             infos = archive.infolist()
-            if len(infos) > MAX_ENTRIES or (declared_count is not None and len(infos) != declared_count):
+            if len(infos) > MAX_ENTRIES:
                 return {"artifacts": [], "evidence": evidence, "note": "ZIP exceeds the 5,000-entry limit."}
+            if declared_count is not None and len(infos) != declared_count:
+                evidence["warnings"].append("Central directory entry count mismatch")
+                items = _local_recovery(data, evidence["warnings"], stored_only=True)
+                return {"artifacts": items, "evidence": evidence,
+                        "note": "Directory incomplete. Scanned bounded local headers for stored entries with matching size and CRC."}
             for index, info in enumerate(infos, 1):
                 evidence["entries"].append({"name": info.filename, "compressed_size": info.compress_size, "size": info.file_size, "crc32": f"{info.CRC:08x}"})
                 if info.is_dir():

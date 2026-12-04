@@ -173,7 +173,9 @@ class PngRecoveryTests(unittest.TestCase):
         ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
         original = bytearray(png_file.SIGNATURE + png_chunk(b"IHDR", ihdr) + png_chunk(b"IDAT", compressed) + png_chunk(b"IEND", b""))
         data_start = original.index(b"IDAT") + 4
-        original[data_start + int(len(compressed) * .70)] ^= 0xFF
+        corrupt_at = data_start + int(len(compressed) * .70)
+        original[corrupt_at] ^= 0xFF
+        original[corrupt_at + 1] ^= 0xFF
         path = self.root / "partial-deflate.png"
         path.write_bytes(original)
         result = png_file.recover(path)

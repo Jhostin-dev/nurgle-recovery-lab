@@ -68,8 +68,31 @@ def recover(path: Path) -> dict:
     }
 
 
+def _group_pairs_by_object(
+    text: str, pairs: list[tuple[str, str, str, int, int, int, int]]
+) -> list[list[tuple[str, str, str, int, int, int, int]]]:
+    """Partition verified key/value pairs at object braces or repeated keys."""
+    groups: list[list[tuple[str, str, str, int, int, int, int]]] = []
+    current: list[tuple[str, str, str, int, int, int, int]] = []
+    current_keys: set[str] = set()
+    prev_end = 0
+    for pair in pairs:
+        key, _, _, key_start, _, _, value_end = pair
+        gap = text[prev_end:key_start] if current else ""
+        if current and (any(ch in "{}" for ch in gap) or key in current_keys):
+            groups.append(current)
+            current = []
+            current_keys = set()
+        current.append(pair)
+        current_keys.add(key)
+        prev_end = value_end
+    if current:
+        groups.append(current)
+    return groups
+
+
 def recover_object_pairs(path: Path) -> dict:
-    """Rebuild one conservative JSON object from complete, source-backed pairs."""
+    """Rebuild conservative JSON object(s) from complete, source-backed pairs."""
     data = path.read_bytes()
     try:
         original = json.loads(data.decode("utf-8"))
@@ -83,7 +106,6 @@ def recover_object_pairs(path: Path) -> dict:
         byte_offsets.append(byte_offsets[-1] + len(ch.encode("utf-8", errors="surrogateescape")))
     decoder = json.JSONDecoder()
     pairs: list[tuple[str, str, str, int, int, int, int]] = []
-    seen_keys: set[str] = set()
     i = 0
     while i < len(text):
         boundary = i == 0 or text[i - 1] in BOUNDARY_CHARS
@@ -106,9 +128,7 @@ def recover_object_pairs(path: Path) -> dict:
                 if any(0xD800 <= ord(ch) <= 0xDFFF for ch in text[i:value_end]):
                     i += 1
                     continue
-                if key not in seen_keys:
-                    pairs.append((key, text[i:key_end], text[value_start:value_end], i, key_end, value_start, value_end))
-                    seen_keys.add(key)
+                pairs.append((key, text[i:key_end], text[value_start:value_end], i, key_end, value_start, value_end))
                 i = value_end
                 continue
             except (json.JSONDecodeError, ValueError, RecursionError):
@@ -116,7 +136,12 @@ def recover_object_pairs(path: Path) -> dict:
         i += 1
     if not pairs:
         return {"data": b"", "source_ranges": [], "content_units": [], "note": "No complete key/value pair was found."}
-    rebuilt = b"{" + b",".join(key.encode("utf-8") + b":" + value.encode("utf-8") for _, key, value, *_ in pairs) + b"}\n"
+    groups = _group_pairs_by_object(text, pairs)
+    encoded_objects = [
+        b"{" + b",".join(key.encode("utf-8") + b":" + value.encode("utf-8") for _, key, value, *_ in group) + b"}"
+        for group in groups
+    ]
+    rebuilt = (encoded_objects[0] if len(encoded_objects) == 1 else b"[" + b",".join(encoded_objects) + b"]") + b"\n"
     try:
         parsed = json.loads(rebuilt.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -124,12 +149,16 @@ def recover_object_pairs(path: Path) -> dict:
     ranges = []
     for _, _, _, key_start, key_end, value_start, value_end in pairs:
         ranges.extend(([byte_offsets[key_start], byte_offsets[key_end]], [byte_offsets[value_start], byte_offsets[value_end]]))
+    if len(groups) == 1:
+        note = f"Rebuilt an object from {len(pairs)} complete source-backed key/value pairs; keys and values are preserved, while outer braces and separators are reconstructed."
+    else:
+        note = f"Rebuilt {len(groups)} objects in a JSON array from {len(pairs)} complete source-backed key/value pairs; keys and values are preserved within object boundaries, while outer wrappers and separators are reconstructed."
     return {
         "data": rebuilt,
         "source_ranges": ranges,
         "content_units": list(_flatten(parsed)),
         "preserves_associations": True,
-        "note": f"Rebuilt an object from {len(pairs)} complete source-backed key/value pairs; keys and values are preserved, while outer braces and separators are reconstructed.",
+        "note": note,
     }
 
 

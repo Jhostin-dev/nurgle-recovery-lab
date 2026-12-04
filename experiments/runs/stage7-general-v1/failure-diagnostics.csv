@@ -1,0 +1,33 @@
+format,diagnostic,count
+.zip,End-of-central-directory record not found or malformed,55
+.pdf,PDF EOF marker missing,49
+.png,No CRC-valid chunk found after offset 8,40
+.png,IHDR chunk CRC mismatch at offset 8,11
+.zip,Multi-disk ZIP is unsupported,7
+.pdf,Object 2 has no endobj marker,6
+.pdf,PDF trailer or xref-stream marker missing,5
+.pdf,Object 5 has no endobj marker,4
+.zip,Central directory entry count mismatch,4
+.png,Repaired single byte in IHDR body at offset 16 using intact CRC,3
+.png,IDAT chunk CRC mismatch at offset 33,3
+.zip,Central directory bounds exceed the archive,3
+.png,Repaired single byte in IHDR body at offset 26 using intact CRC,3
+.pdf,Inspected 4 PDF objects and extracted 0 stream text strings.,2
+.png,Repaired single byte in IHDR body at offset 17 using intact CRC,2
+.zip,Central directory unavailable: BadZipFile; attempting bounded local-header recovery,2
+.png,Recovered IHDR type/length from its fixed layout and valid CRC,2
+.pdf,Inspected 1 PDF objects and extracted 0 stream text strings.,1
+.pdf,Inspected 2 PDF objects and extracted 80 stream text strings.,1
+.pdf,Object 3 has no endobj marker,1
+.pdf,Object 1 has no endobj marker,1
+.pdf,Inspected 3 PDF objects and extracted 27 stream text strings.,1
+.png,Repaired single byte in IHDR body at offset 18 using intact CRC,1
+.png,Repaired single byte in IHDR body at offset 28 using intact CRC,1
+.png,Recovered IHDR type/length from its fixed layout; parameters are plausible but its CRC is invalid,1
+.png,Repaired single byte in IDAT body at offset 49 using intact CRC,1
+.png,Repaired single byte in IHDR body at offset 22 using intact CRC,1
+.png,IHDR chunk not found at the beginning of the parsed stream,1
+.pdf,Inspected 3 PDF objects and extracted 0 stream text strings.,1
+.png,Repaired single byte in IHDR body at offset 20 using intact CRC,1
+.png,Repaired single byte in IHDR body at offset 23 using intact CRC,1
+.zip,Entry failed CRC/decompression: safe/descrπptor-a.tit (BadZipFile),1
