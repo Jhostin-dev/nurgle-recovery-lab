@@ -44,10 +44,36 @@ def fixture(width, height, channels, seed, strategy, variant="internal"):
     if index == len(chunks)-4:
         chunk[10] ^= 0x7f
     chunks[index] = bytes(chunk)
+    if variant == "truncated":
+        # Keep CRCs valid on the shortened tail to exercise the decoder check.
+        chunks[-3:-1] = [png._chunk(b"IDAT", tail[:4])]
     return original, prefix + b"".join(chunks) + end, cut, tail[0] & 7
 
 
 class HuffmanSuffix(unittest.TestCase):
+    def test_exact_filtered_rows_and_rejections(self):
+        for strategy in (zlib.Z_FIXED, zlib.Z_DEFAULT_STRATEGY):
+            for variant in ("internal", "literal", "external", "table", "boundary", "truncated"):
+                with self.subTest(strategy=strategy, variant=variant):
+                    original, damaged, cut, _ = fixture(97, 80, 3, 11803, strategy, variant)
+                    result = stored.recover_huffman(damaged)
+                    if variant in ("external", "table", "boundary", "truncated"):
+                        self.assertIn(result["rejection"], {
+                            "external": {"huffman-decode-or-unknown-history"},
+                            "table": {"huffman-boundary-or-crc"},
+                            "boundary": {"huffman-boundary-or-crc"},
+                            "truncated": {"huffman-decode-or-unknown-history", "huffman-length-or-end"},
+                        }[variant])
+                        continue
+                    stream = lambda data: b"".join(c.data for c in png._parse_chunks(data)[0] if c.kind == b"IDAT")
+                    first, last = result["rows"]
+                    self.assertGreater(first, cut)
+                    self.assertEqual(last, 80)
+                    self.assertEqual(zlib.decompress(stream(result["png"])),
+                                     zlib.decompress(stream(original))[first * 292:])
+                    self.assertFalse(result["source_adler32_verified"])
+                    self.assertEqual(result["final_block"]["initial_history_bytes"], 0)
+
     def test_fixture_block_types_and_baseline(self):
         for strategy, expected in ((zlib.Z_FIXED, 3), (zlib.Z_DEFAULT_STRATEGY, 5)):
             original, damaged, _, flags = fixture(97, 80, 3, 11803, strategy)
