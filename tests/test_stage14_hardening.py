@@ -74,7 +74,9 @@ class WholeCopyRanking(unittest.TestCase):
 
     def test_cli_passes_json_report_through(self):
         root = Path(registry.__file__).resolve().parents[3]
-        with tempfile.TemporaryDirectory(dir=root / "work") as directory:
+        work = root / "work"
+        work.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=work) as directory:
             lab = Path(directory)
             source = lab / "notes.pdf"
             source.write_bytes(pdf_file._build_pdf(["Synthetic notes"]))
@@ -85,6 +87,7 @@ class WholeCopyRanking(unittest.TestCase):
             report = json.loads(output.getvalue())
             self.assertEqual(json.loads((lab / "out/recovery_report.json").read_text(encoding="utf8")), report)
             self.assertTrue(next(c for c in report["candidates"] if c["selected_best"])["preferred_whole_input_copy"])
+        self.assertFalse(lab.exists())
 
 
 class CsvNulValidation(unittest.TestCase):
