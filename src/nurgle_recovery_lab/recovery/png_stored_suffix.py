@@ -15,6 +15,15 @@ CHANNELS = {0: 1, 2: 3, 6: 4}
 
 def recover(raw: bytes) -> dict:
     """Walk one chain from the zlib header, without searching for signatures."""
+    return _recover(raw, huffman=False)
+
+
+def recover_huffman(raw: bytes) -> dict:
+    """Experimental variant: accept a final independent Huffman block."""
+    return _recover(raw, huffman=True)
+
+
+def _recover(raw: bytes, *, huffman: bool) -> dict:
     def reject(reason):
         return {"rejection": reason}
 
@@ -69,15 +78,40 @@ def recover(raw: bytes) -> dict:
     cmf, flg = data[:2]
     if not trusted(0, 2) or cmf & 15 != 8 or cmf >> 4 > 7 or flg & 32 or (256 * cmf + flg) % 31:
         return reject("zlib-header")
+    if huffman and cmf != 0x78:
+        return reject("unsupported-window")
 
     pos, output_offset = 2, 0
     suffix = bytearray()
     spans = []
     headers = []
     skipped = False
+    final_block = None
     for _ in range(MAX_RECORDS):
         if monotonic() >= deadline:
             return reject("time-budget")
+        if huffman and pos < len(data) - 4 and data[pos] & 6:
+            end = len(data) - 4
+            if not skipped or not trusted(pos, len(data)):
+                return reject("huffman-boundary-or-crc")
+            flags = data[pos] & 7
+            if flags not in (3, 5):
+                return reject("not-final-huffman")
+            remaining = expected - output_offset
+            decoder = zlib.decompressobj(-15)
+            try:
+                decoded = decoder.decompress(memoryview(data)[pos:end], remaining + 1)
+            except zlib.error:
+                return reject("huffman-decode-or-unknown-history")
+            if len(decoded) != remaining or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+                return reject("huffman-length-or-end")
+            suffix = decoded
+            spans = [(pos, end, output_offset)]
+            final_block = {"type": "fixed" if flags == 3 else "dynamic",
+                           "zlib_range": [pos, end], "initial_history_bytes": 0}
+            output_offset += len(decoded)
+            pos = end
+            break
         if pos + 5 > len(data) - 4 or not trusted(pos, pos + 5):
             return reject("stored-header-unverified")
         flags, size, inverse = struct.unpack_from("<BHH", data, pos)
@@ -100,6 +134,8 @@ def recover(raw: bytes) -> dict:
             break
     else:
         return reject("block-budget")
+    if huffman and final_block is None:
+        return reject("no-final-huffman")
     if pos != len(data) - 4 or output_offset != expected or not trusted(pos, pos + 4):
         return reject("terminal-layout")
     if not suffix:
@@ -123,7 +159,8 @@ def recover(raw: bytes) -> dict:
     for left, end, offset in spans:
         if monotonic() >= deadline:
             return reject("time-budget")
-        left += max(0, output_start - offset)
+        if final_block is None:
+            left += max(0, output_start - offset)
         for index in range(bisect_right(ends, left), len(chunks)):
             chunk_start, chunk_end, physical = chunks[index]
             if chunk_start >= end:
@@ -137,8 +174,12 @@ def recover(raw: bytes) -> dict:
                 + png._chunk(b"IEND", b""))
     if monotonic() >= deadline:
         return reject("time-budget")
-    return {"png": artifact, "file_ranges": source, "decoded_range": [output_start, expected],
+    result = {"png": artifact, "file_ranges": source, "decoded_range": [output_start, expected],
             "header_ranges_in_zlib": headers,
             "rows": [row_start, height], "filters": filters,
             "filter_dependency": "first row independent; later rows use only emitted rows",
             "source_adler32_verified": False, "evidence": "original-idat-crc-and-stored-layout"}
+    if final_block:
+        result["final_block"] = final_block
+        result["evidence"] = "original-idat-crc-and-empty-window-inflate"
+    return result
