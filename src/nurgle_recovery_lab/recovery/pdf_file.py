@@ -350,6 +350,51 @@ def validate(data: bytes) -> dict:
     return {"valid": basic_valid, "notes": notes, "object_count": len(objects), "text_strings": sum(len(item["text_items"]) for item in objects)}
 
 
+def _classic_copy_checks(data: bytes, objects: list[dict], warnings: list[str]) -> bool:
+    """Check a bounded subset of classic xref PDFs for copy priority."""
+    if warnings or any(o["stream"] and not (o["stream_length_verified"] and o["decoded_stream"])
+                       for o in objects):
+        return False
+    ending = re.search(rb"(?m)^startxref\r?\n([0-9]{1,10})\r?\n%%EOF\s*\Z", data[-256:])
+    if ending is None:
+        return False
+    xref = int(ending[1])
+    if xref >= len(data) or len(data) - xref > 512 * 1024:
+        return False
+    header = re.match(rb"xref\r?\n0 ([0-9]{1,5})\r?\n", data[xref:])
+    if header is None or int(header[1]) != len(objects) + 1:
+        return False
+    position = xref + header.end()
+    entry = re.compile(rb"([0-9]{10}) ([0-9]{5}) ([nf]) ?\r?\n")
+    free = entry.match(data, position)
+    if free is None or free.groups() != (b"0000000000", b"65535", b"f"):
+        return False
+    position = free.end()
+    by_number = {obj["number"]: obj for obj in objects}
+    for number in range(1, len(objects) + 1):
+        row = entry.match(data, position)
+        obj = by_number.get(number)
+        if (row is None or obj is None or row[3] != b"n"
+                or int(row[1]) != obj["offset"] or int(row[2]) != obj["generation"]
+                or obj["end"] > xref):
+            return False
+        position = row.end()
+    trailer = re.match(rb"trailer\s*<<\s*/Size\s+(\d{1,5})\s+/Root\s+(\d{1,10})\s+(\d{1,5})\s+R\s*>>\s*startxref\b",
+                       data[position:])
+    if trailer is None or int(trailer[1]) != len(objects) + 1:
+        return False
+    root = by_number.get(int(trailer[2]))
+    if root is None or root["generation"] != int(trailer[3]) or root["stream"]:
+        return False
+    catalog = data[root["offset"]:root["end"]]
+    pages = re.search(rb"/Pages\s+(\d{1,10})\s+(\d{1,5})\s+R\b", catalog)
+    if pages is None or not re.search(rb"/Type\s*/Catalog\b", catalog):
+        return False
+    tree = by_number.get(int(pages[1]))
+    return bool(tree and tree["generation"] == int(pages[2]) and not tree["stream"]
+                and re.search(rb"/Type\s*/Pages\b", data[tree["offset"]:tree["end"]]))
+
+
 def external_validate(path: Path, *, timeout: float = 5.0) -> dict:
     """Ask Poppler's pdfinfo to parse a candidate, without installing anything."""
     executable = shutil.which("pdfinfo")
@@ -423,7 +468,8 @@ def recover(path: Path) -> dict:
         artifacts.append({
             "filename": path.stem + "-verified-copy.pdf", "extension": ".pdf", "data": data,
             "content_units": extracted, "source_ranges": [[0, len(data)]], "source_bytes_verified": len(data),
-            "structurally_valid": True, "readable": bool(strings), "evidence": evidence,
+            "structurally_valid": True, "readable": bool(strings),
+            "evidence": {**evidence, "classic_xref_copy_checks_passed": _classic_copy_checks(data, objects, warnings)},
             "note": "Input passed the bounded PDF checks; source bytes were copied intact. This subset validator is not a full PDF conformance proof.",
         })
     if encoded_text:

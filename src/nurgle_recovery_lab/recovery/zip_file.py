@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import re
 import shutil
 import stat
@@ -413,6 +414,12 @@ def _local_recovery(data: bytes, warnings: list[str], *, stored_only: bool = Fal
     return artifacts
 
 
+def _portable_member_path(name: str) -> bool:
+    path = name.replace("\\", "/").removesuffix("/")
+    return all(part and part not in (".", "..") and "\x00" not in part and ":" not in part
+               for part in path.split("/"))
+
+
 def recover(path: Path) -> dict:
     size = path.stat().st_size
     evidence = {"archive_size_bytes": size, "entries": [], "warnings": []}
@@ -428,7 +435,7 @@ def recover(path: Path) -> dict:
     if preflight_error:
         evidence["warnings"].append(preflight_error)
     try:
-        with zipfile.ZipFile(path, "r") as archive:
+        with zipfile.ZipFile(io.BytesIO(data), "r") as archive:
             infos = archive.infolist()
             if len(infos) > MAX_ENTRIES:
                 return {"artifacts": [], "evidence": evidence, "note": "ZIP exceeds the 5,000-entry limit."}
@@ -490,7 +497,9 @@ def recover(path: Path) -> dict:
                     "content_units": [info.filename for info in non_dirs], "source_ranges": [[0, len(data)]],
                     "source_bytes_verified": len(data), "structurally_valid": True,
                     "readable": bool(non_dirs),
-                    "evidence": {"all_entry_crcs_valid": True, "entry_count": len(infos), "archive_crc_validation": "all files read through zipfile and CRC checked"},
+                    "evidence": {"all_entry_crcs_valid": True, "entry_count": len(infos),
+                                 "portable_member_paths": all(_portable_member_path(info.orig_filename) for info in infos),
+                                 "archive_crc_validation": "all non-directory entries read through zipfile and CRC checked"},
                     "note": "All non-directory entries were read within limits and passed size/CRC checks; the source archive was copied intact.",
                 })
             return {"artifacts": artifacts, "evidence": evidence, "note": f"Validated and extracted {len(artifacts)} ZIP entries; no archive path was used as an output path."}
