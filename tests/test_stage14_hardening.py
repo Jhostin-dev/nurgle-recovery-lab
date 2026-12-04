@@ -9,7 +9,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from nurgle_recovery_lab import cli
-from nurgle_recovery_lab.recovery import pdf_file, registry
+from nurgle_recovery_lab.recovery import csv_file, pdf_file, registry
 
 
 class WholeCopyRanking(unittest.TestCase):
@@ -74,3 +74,28 @@ class WholeCopyRanking(unittest.TestCase):
             report = json.loads(output.getvalue())
             self.assertEqual(json.loads((lab / "out/recovery_report.json").read_text(encoding="utf8")), report)
             self.assertTrue(next(c for c in report["candidates"] if c["selected_best"])["preferred_whole_input_copy"])
+
+
+class CsvNulValidation(unittest.TestCase):
+    def test_zero_fill_abstains_and_direct_validation_rejects_nul(self):
+        raw = bytes(120)
+        self.assertEqual(registry._validate_output(".csv", raw, None), (False, False, 0.0, 0))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "erased.csv"
+            source.write_bytes(raw)
+            report = registry.recover_candidates(source, root / "out", sandbox_root=root)
+            self.assertEqual(report["candidates"], [])
+            self.assertIsNone(report["best_candidate"])
+            self.assertEqual(source.read_bytes(), raw)
+
+    def test_preserves_normal_fields_and_salvages_rows_without_nul(self):
+        good = b'id,note,extra\r\n0,"a,b\r\nc",\r\n1,,0\r\n'
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "data.csv"
+            source.write_bytes(good)
+            self.assertEqual(csv_file.recover(source)["data"], good)
+            self.assertEqual(registry._validate_output(".csv", good, None)[:2], (True, True))
+            damaged = b"id,value\n0,kept\n1,\0lost\n2,\n"
+            source.write_bytes(damaged)
+            self.assertEqual(csv_file.recover(source)["data"], b"id,value\n0,kept\n2,\n")

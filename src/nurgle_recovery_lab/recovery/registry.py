@@ -208,6 +208,8 @@ def _validate_output(extension: str, data: bytes, structure_hint: bool | None) -
         except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
             return False, False, 0.0, 0
     if extension == ".csv":
+        if b"\0" in data:
+            return False, False, 0.0, 0
         try:
             rows = [row for row in csv.reader(io.StringIO(data.decode("utf-8"), newline=""), strict=True) if row]
             valid = bool(rows) and len({len(row) for row in rows}) == 1
