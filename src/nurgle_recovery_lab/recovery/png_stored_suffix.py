@@ -2,12 +2,14 @@
 
 from bisect import bisect_right
 import struct
+from time import monotonic
 import zlib
 
 from . import png_file as png
 
 MAX_BYTES = 8 * 1024 * 1024
 MAX_RECORDS = 4096
+TIME_BUDGET = 2.0
 CHANNELS = {0: 1, 2: 3, 6: 4}
 
 
@@ -18,6 +20,7 @@ def recover(raw: bytes) -> dict:
 
     if not 45 <= len(raw) <= MAX_BYTES:
         return reject("input-size")
+    deadline = monotonic() + TIME_BUDGET
     if raw[:16] != png.SIGNATURE + b"\0\0\0\rIHDR":
         return reject("ihdr-framing")
     ihdr = raw[16:29]
@@ -37,6 +40,8 @@ def recover(raw: bytes) -> dict:
     pos = 33
     view = memoryview(raw)
     for _ in range(MAX_RECORDS):
+        if monotonic() >= deadline:
+            return reject("time-budget")
         if pos + 12 > len(raw) or raw[pos + 4:pos + 8] != b"IDAT":
             break
         start = pos + 8
@@ -68,13 +73,17 @@ def recover(raw: bytes) -> dict:
     pos, output_offset = 2, 0
     suffix = bytearray()
     spans = []
+    headers = []
     skipped = False
     for _ in range(MAX_RECORDS):
+        if monotonic() >= deadline:
+            return reject("time-budget")
         if pos + 5 > len(data) - 4 or not trusted(pos, pos + 5):
             return reject("stored-header-unverified")
         flags, size, inverse = struct.unpack_from("<BHH", data, pos)
         if flags & 6 or size ^ inverse != 65535:
             return reject("unsupported-block-or-length")
+        headers.append([pos, pos + 5])
         start, end = pos + 5, pos + 5 + size
         if end > len(data) - 4 or output_offset + size > expected:
             return reject("stored-size")
@@ -112,6 +121,8 @@ def recover(raw: bytes) -> dict:
     ends = [end for _, end, _ in chunks]
     source = []
     for left, end, offset in spans:
+        if monotonic() >= deadline:
+            return reject("time-budget")
         left += max(0, output_start - offset)
         for index in range(bisect_right(ends, left), len(chunks)):
             chunk_start, chunk_end, physical = chunks[index]
@@ -124,7 +135,10 @@ def recover(raw: bytes) -> dict:
     artifact = (png.SIGNATURE + png._chunk(b"IHDR", cropped)
                 + png._chunk(b"IDAT", zlib.compress(memoryview(suffix)[start:], 1))
                 + png._chunk(b"IEND", b""))
+    if monotonic() >= deadline:
+        return reject("time-budget")
     return {"png": artifact, "file_ranges": source, "decoded_range": [output_start, expected],
+            "header_ranges_in_zlib": headers,
             "rows": [row_start, height], "filters": filters,
             "filter_dependency": "first row independent; later rows use only emitted rows",
             "source_adler32_verified": False, "evidence": "original-idat-crc-and-stored-layout"}

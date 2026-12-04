@@ -40,6 +40,8 @@ def fixture(width, height, channels, seed, variant="middle"):
     at = 41 + preceding + delta + (0 if single else 12 * index)
     damaged = bytearray(original)
     damaged[at] ^= 255
+    if variant in ("middle", "single"):
+        damaged[at + 2] ^= 127
     if variant in ("trailer", "tail"):
         damaged[41 + sum(map(len, pieces[:middle])) + 12 * middle] ^= 255
     return original, bytes(damaged), rows
